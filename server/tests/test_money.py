@@ -113,8 +113,18 @@ class TestGstFromInclusive:
         # ₹1.05 inclusive of 5% -> taxable 100, tax 5 split 2 + 3
         assert gst_from_inclusive(105, 500) == TaxBreakdown(100, 2, 3, 0)
 
+    def test_inclusive_negative_mirrors_positive(self):
+        assert gst_from_inclusive(-105, 500) == TaxBreakdown(-100, -2, -3, 0)
+
     def test_inter_state(self):
         assert gst_from_inclusive(11800, 1800, intra_state=False) == TaxBreakdown(10000, 0, 0, 1800)
+
+    @given(amounts, rates, st.booleans())
+    def test_negative_is_exact_mirror(self, gross, rate, intra):
+        for fn in (gst_from_inclusive, gst_on_taxable):
+            pos = fn(gross, rate, intra_state=intra)
+            neg = fn(-gross, rate, intra_state=intra)
+            assert neg == TaxBreakdown(-pos.taxable, -pos.cgst, -pos.sgst, -pos.igst)
 
     @given(amounts, rates, st.booleans())
     def test_total_always_equals_gross(self, gross, rate, intra):

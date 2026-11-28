@@ -124,3 +124,7 @@ target lives beside it in `counter/` and `deploy/`.
    protection.
 4. Settings → Actions → General: workflow permissions "Read repository contents"; allow GitHub
    Actions to create pull requests (needed by release-please).
+5. Optional, before the first release: release PRs opened with the default `GITHUB_TOKEN` need a
+   manual "Approve and run" before their checks start. To avoid that, create a GitHub App (or
+   fine-grained token) with contents and pull-requests write, store it as a secret, and pass it
+   to release-please as `token`.

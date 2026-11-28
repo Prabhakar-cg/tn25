@@ -45,14 +45,18 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_BRANCH: ${{ github.head_ref }}
+          PR_FROM_FORK: ${{ github.event.pull_request.head.repo.fork }}
           NO_SPEC: ${{ contains(github.event.pull_request.labels.*.name, 'no-spec') }}
         run: |
           if [ "$PR_AUTHOR" = "dependabot[bot]" ]; then
             echo "Dependabot PR: spec link not required."; exit 0
           fi
-          case "$PR_BRANCH" in release-please--*)
-            echo "Release PR: spec link not required."; exit 0 ;;
-          esac
+          # Release PRs only: opened by release-please (github-actions) from this repository.
+          if [ "$PR_AUTHOR" = "github-actions[bot]" ] && [ "$PR_FROM_FORK" = "false" ]; then
+            case "$PR_BRANCH" in release-please--*)
+              echo "Release PR: spec link not required."; exit 0 ;;
+            esac
+          fi
           if [ "$NO_SPEC" = "true" ]; then
             echo "no-spec label present."; exit 0
           fi

@@ -8,6 +8,8 @@ Tax rates are ``int`` basis points: 5% is ``500``. Rounding is ROUND_HALF_UP to 
 - Tax-inclusive prices (``gst_from_inclusive``): the taxable value is rounded, the tax is the
   rest of the gross price, and that tax is split with any odd paisa going to SGST. CGST and SGST
   can then differ by one paisa, and the total always equals the price on the menu.
+- Negative amounts (credit notes, refunds) give exactly the negated result of the positive
+  amount, in both functions.
 """
 
 from __future__ import annotations
@@ -113,7 +115,8 @@ def gst_from_inclusive(
     taxable = _round_half_up(Decimal(amount) * _BP_SCALE / Decimal(_BP_SCALE + rate))
     tax = amount - taxable
     if intra_state:
-        cgst = tax // 2
+        # Split by size, then restore the sign, so a credit note mirrors its bill exactly.
+        cgst = abs(tax) // 2 * (1 if tax >= 0 else -1)
         return TaxBreakdown(taxable=taxable, cgst=cgst, sgst=tax - cgst, igst=0)
     return TaxBreakdown(taxable=taxable, cgst=0, sgst=0, igst=tax)
 
