@@ -130,7 +130,28 @@ Step "Installing Python $PythonVersion and counter dependencies" {
 }
 
 Step 'Creating counter settings (kept on update) and locking them down' {
-    if (-not (Test-Path $EnvFile)) {
+    $isNew = -not (Test-Path $EnvFile)
+    if ($isNew) { New-Item -ItemType File -Path $EnvFile | Out-Null }   # empty until locked down
+    # Every run, before any secret is written: replace the whole ACL so that only SYSTEM
+    # (S-1-5-18) and Administrators (S-1-5-32-544) have access. This also removes any extra
+    # grant on an existing file. SIDs work on Windows in any language.
+    $allowed = @('S-1-5-18', 'S-1-5-32-544')
+    $sec = New-Object Security.AccessControl.FileSecurity
+    $sec.SetAccessRuleProtection($true, $false)
+    foreach ($sid in $allowed) {
+        $id = New-Object Security.Principal.SecurityIdentifier $sid
+        $sec.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($id, 'FullControl', 'Allow')))
+    }
+    Set-Acl -LiteralPath $EnvFile -AclObject $sec
+    $acl = Get-Acl -LiteralPath $EnvFile
+    $others = $acl.Access | Where-Object {
+        $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -notin $allowed
+    }
+    if (-not $acl.AreAccessRulesProtected -or $others) {
+        if ($isNew) { Remove-Item -LiteralPath $EnvFile -Force }
+        throw "Could not restrict $EnvFile to SYSTEM and Administrators; stopping before the service starts"
+    }
+    if ($isNew) {
         $bytes = New-Object byte[] 48
         [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
         $secret = [Convert]::ToBase64String($bytes)
@@ -141,17 +162,6 @@ Step 'Creating counter settings (kept on update) and locking them down' {
             'DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost'
         )
     }
-    # Every run: only SYSTEM (S-1-5-18) and Administrators (S-1-5-32-544) may read the secret.
-    # SIDs work on Windows in any language, where group names are translated.
-    icacls $EnvFile /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Could not restrict access to $EnvFile (icacls exit $LASTEXITCODE)" }
-    $global:LASTEXITCODE = 0
-    $allowed = @('S-1-5-18', 'S-1-5-32-544')
-    $acl = Get-Acl -LiteralPath $EnvFile
-    $others = $acl.Access | Where-Object {
-        $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -notin $allowed
-    }
-    if (-not $acl.AreAccessRulesProtected -or $others) { throw "$EnvFile is readable by more than SYSTEM and Administrators" }
 }
 
 Step 'Writing the service definition' {

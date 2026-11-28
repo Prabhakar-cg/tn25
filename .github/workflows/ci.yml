@@ -121,9 +121,17 @@ jobs:
           $h = Invoke-RestMethod http://127.0.0.1:8765/healthz
           $h | ConvertTo-Json
           if ($h.mode -ne 'counter') { exit 1 }
-      - name: install.ps1 again (update in place)
+      - name: install.ps1 again (update in place, repairs a loosened secret ACL)
         shell: pwsh
-        run: ./counter/install.ps1
+        run: |
+          $env_file = "$env:ProgramData\Tn25\counter.env"
+          $before = Get-Content -Raw $env_file
+          icacls $env_file /grant '*S-1-5-32-545:(R)' | Out-Null   # simulate a loosened ACL (Users)
+          ./counter/install.ps1
+          if ((Get-Content -Raw $env_file) -ne $before) { throw 'counter.env changed on update' }
+          $sids = (Get-Acl $env_file).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }
+          $sids
+          if ($sids | Where-Object { $_ -notin 'S-1-5-18', 'S-1-5-32-544' }) { throw 'counter.env ACL not repaired' }
       - name: Service logs on failure
         if: failure()
         shell: pwsh
