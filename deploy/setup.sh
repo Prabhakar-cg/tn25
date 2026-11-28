@@ -48,7 +48,9 @@ if ! command -v curl >/dev/null; then
   apt-get update -qq || die "could not reach the package servers"
   apt-get install -y -qq curl ca-certificates >/dev/null || die "could not install curl"
 fi
-curl -fsS --max-time 15 -o /dev/null https://pypi.org/simple/ || die "no internet access (needed to download packages)"
+# A single small project page: the full /simple/ index is about 50 MB and times out on slow
+# links (measured on a Pi: 12 MB in 15 s), while /simple/pip/ answers in well under a second.
+curl -fsS --max-time 15 -o /dev/null https://pypi.org/simple/pip/ || die "no internet access (needed to download packages)"
 
 log "Installing system packages"
 export DEBIAN_FRONTEND=noninteractive
