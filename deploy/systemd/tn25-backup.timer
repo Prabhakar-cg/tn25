@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the Tn25 database backup every night
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
