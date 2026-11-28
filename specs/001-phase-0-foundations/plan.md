@@ -123,7 +123,13 @@ target lives beside it in `counter/` and `deploy/`.
 3. Settings → Code security: enable Dependency graph, Dependabot alerts, secret scanning and push
    protection.
 4. Settings → Actions → General: workflow permissions "Read repository contents"; allow GitHub
-   Actions to create pull requests (needed by release-please).
+   Actions to create pull requests (needed by release-please). Keep "require actions to be
+   pinned to a full-length commit SHA" on, and add every third-party action the workflows use
+   to "Allow specified actions" (done 2026-11-28): `gitleaks/gitleaks-action@*`,
+   `amannn/action-semantic-pull-request@*`, `google/osv-scanner-action/*`, `anchore/scan-action@*`,
+   `googleapis/release-please-action@*`, `ossf/scorecard-action@*`, `sigstore/cosign-installer@*`,
+   `astral-sh/setup-uv@*`. A new third-party action needs adding here first, or its workflow ends
+   in "startup failure".
 5. Optional, before the first release: release PRs opened with the default `GITHUB_TOKEN` need a
    manual "Approve and run" before their checks start. To avoid that, create a GitHub App (or
    fine-grained token) with contents and pull-requests write, store it as a secret, and pass it
