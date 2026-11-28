@@ -63,8 +63,8 @@ id "$APP_USER" >/dev/null 2>&1 || useradd --system --home-dir "$BASE" --shell /u
 install -d -o "$APP_USER" -g "$APP_USER" -m 0750 "$BASE" "$APP_DIR" "$VAR_DIR" "$VAR_DIR/static"
 install -d -o root -g "$APP_USER" -m 0750 "$ENV_DIR"
 install -d -o postgres -g postgres -m 0750 "$TN25_BACKUP_DIR"
-install -d -o root -g root -m 0755 "$BASE/bin"
-install -m 0755 "$REPO_DIR/deploy/backup.sh" "$BASE/bin/tn25-backup.sh"
+# Outside $BASE (0750, tn25 only) so the postgres user that runs backups can execute it.
+install -m 0755 "$REPO_DIR/deploy/backup.sh" /usr/local/sbin/tn25-backup
 
 log "Copying application code"
 rsync -a --delete --exclude '.venv' --exclude 'var' --exclude '.env' --exclude '__pycache__' \

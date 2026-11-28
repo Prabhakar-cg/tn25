@@ -6,4 +6,4 @@ After=postgresql.service
 Type=oneshot
 User=postgres
 EnvironmentFile=/etc/tn25/tn25.env
-ExecStart=/opt/tn25/bin/tn25-backup.sh
+ExecStart=/usr/local/sbin/tn25-backup
