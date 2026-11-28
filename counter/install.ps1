@@ -166,8 +166,14 @@ Step 'Creating counter settings (kept on update) and locking them down' {
 
 Step 'Writing the service definition' {
     $template = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'tn25-counter.xml')
-    $esc = { param([string]$Value) [Security.SecurityElement]::Escape($Value) }
-    $xml = $template.Replace('__APP_DIR__', (& $esc $AppDir)).Replace('__DATA_DIR__', (& $esc $DataDir)).Replace('__PORT__', "$Port")
+    # One pass, so a placeholder-like text inside a path is never replaced again.
+    $values = @{
+        APP_DIR  = [Security.SecurityElement]::Escape($AppDir)
+        DATA_DIR = [Security.SecurityElement]::Escape($DataDir)
+        PORT     = "$Port"
+    }
+    $xml = [regex]::Replace($template, '__(APP_DIR|DATA_DIR|PORT)__',
+        [Text.RegularExpressions.MatchEvaluator] { param($m) $values[$m.Groups[1].Value] })
     [void][xml]$xml   # stop here if the result is not valid XML
     Set-Content -LiteralPath $ServiceXml -Value $xml -Encoding utf8
 }
