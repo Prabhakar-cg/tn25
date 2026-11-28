@@ -20,8 +20,14 @@ uv sync --all-extras
 cp .env.example .env
 uv run pytest
 uv run python manage.py migrate
-uv run python manage.py runserver          # server mode, SQLite unless DATABASE_URL is set
-TN25_MODE=counter uv run python -m tn25.counter_service   # counter mode on http://127.0.0.1:8765
+```
+
+Then start one of the two modes. Each stays in the foreground, so use a second terminal to run
+both at once:
+
+```bash
+uv run python manage.py runserver                          # server mode, SQLite unless DATABASE_URL is set
+TN25_MODE=counter uv run python -m tn25.counter_service    # counter mode on http://127.0.0.1:8765
 ```
 
 ## Install the server on a Raspberry Pi (MVP)
@@ -35,8 +41,10 @@ sudo ./deploy/setup.sh
 
 The script installs PostgreSQL, Redis, Caddy and Python, starts the web app, worker and scheduler
 as services, and serves `https://<pi-name>.local/` with Caddy's own local certificate. Run it
-again after `git pull` to update. Nightly backups go to `/var/backups/tn25` (set
-`TN25_BACKUP_DIR` to use a USB drive).
+again after `git pull` to update. Nightly backups go to `/var/backups/tn25`. To use a USB
+drive instead, run the script with the new folder, for example
+`sudo TN25_BACKUP_DIR=/media/usb/tn25 ./deploy/setup.sh`. This works on a first install and on a
+re-run, and later runs keep the folder you chose.
 
 To trust the Pi's certificate on your laptop, copy
 `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt` from the Pi and import it into
@@ -52,7 +60,9 @@ Set-ExecutionPolicy -Scope Process Bypass
 ```
 
 This installs the `Tn25Counter` Windows service and a **Tn25 Counter** desktop shortcut that opens
-the cashier screen full screen. Use `-DryRun` to see the steps without changing anything.
+the counter full screen. The cashier screen arrives in phase 1; until then the shortcut shows a
+not-found page, and `http://127.0.0.1:8765/healthz` shows that the counter is running. Use
+`-DryRun` to see the steps without changing anything.
 
 ## Contributing
 

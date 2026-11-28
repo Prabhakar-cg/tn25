@@ -41,3 +41,11 @@
 
 - [x] T040 README with quick start for Pi and Windows
 - [x] T041 Owner checklist for GitHub settings (plan.md section) linked from the PR
+- [ ] T042 Validate SC-001: record the time from push to the last check result on the phase 0
+  PR (GitHub-hosted runners, warm caches) and confirm it is under 15 minutes
+- [ ] T043 Validate SC-002: time `sudo ./deploy/setup.sh` on a freshly flashed Raspberry Pi
+  (Raspberry Pi OS 64-bit, SSD, home broadband) and confirm it is under 20 minutes; the
+  `pi-setup` CI job gives the arm64 baseline
+- [ ] T044 Validate SC-003: time `.\counter\install.ps1` on a Windows laptop with nothing
+  installed before (home broadband) and confirm it is under 10 minutes; the `test-counter`
+  CI job gives the baseline

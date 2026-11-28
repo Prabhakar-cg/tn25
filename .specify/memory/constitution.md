@@ -89,8 +89,15 @@ by default), bill layout and logo. Code MUST work when an optional device is abs
 
 ### VII. Fast at the Counter
 
-A common bill is completed in a few taps. Counter screens respond within 200 ms on the
-counter PC for normal actions. Performance regressions on the billing path are defects.
+- A walk-in bill of 5 different items, paid in cash, takes at most 8 taps from an empty
+  screen to a printed bill (new bill, 5 items, pay cash, confirm).
+- Billing actions respond within 200 ms, measured from tap to updated screen: open a
+  bill or table, add or remove an item, change a quantity, apply a saved discount, and
+  save a bill. Printing is excluded; the printer works in the background (Principle VI).
+- The 200 ms limit holds on the reference counter PC (dual-core x64 CPU from 2018 or
+  later, 4 GB RAM, SSD, Windows 10/11) with 100,000 bills and 500 menu items in the local
+  database, and with the network unplugged.
+- A change that breaks these limits on the billing path is a defect.
 
 ### VIII. Owners Own Their Data
 

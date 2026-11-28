@@ -56,21 +56,48 @@ jobs:
         working-directory: server
         run: |
           UV_PROJECT_ENVIRONMENT=.venv-server uv sync --frozen --no-dev --extra server
-          UV_PROJECT_ENVIRONMENT=.venv-counter uv sync --frozen --no-dev --extra counter
           uvx --from cyclonedx-bom==9.0.0 cyclonedx-py environment .venv-server --of JSON -o "../dist/tn25-server-$TAG.cdx.json"
-          uvx --from cyclonedx-bom==9.0.0 cyclonedx-py environment .venv-counter --of JSON -o "../dist/tn25-counter-$TAG.cdx.json"
-      - name: Checksums
-        working-directory: dist
-        run: sha256sum ./* > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-dist
+          name: release-dist-server
+          path: dist/
+          retention-days: 30
+
+  counter-sbom:
+    name: counter SBOM (Windows, includes Windows-only packages)
+    needs: release-please
+    if: needs.release-please.outputs.created == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.release-please.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.32"
+          python-version: "3.12"
+      - name: CycloneDX SBOM of the counter as installed on Windows
+        working-directory: server
+        shell: bash
+        run: |
+          mkdir -p ../dist
+          UV_PROJECT_ENVIRONMENT=.venv-counter uv sync --frozen --no-dev --extra counter
+          uvx --from cyclonedx-bom==9.0.0 cyclonedx-py environment .venv-counter --of JSON -o "../dist/tn25-counter-$TAG.cdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist-counter
           path: dist/
           retention-days: 30
 
   scan:
     name: grype (${{ matrix.target }})
-    needs: [release-please, build]
+    needs: [release-please, build, counter-sbom]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -81,14 +108,21 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-dist
+          name: release-dist-${{ matrix.target }}
           path: dist
       - uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           sbom: dist/tn25-${{ matrix.target }}-${{ needs.release-please.outputs.tag }}.cdx.json
           fail-build: true
           severity-cutoff: high
-          output-format: table
+          output-format: json
+          output-file: grype-${{ matrix.target }}-${{ needs.release-please.outputs.tag }}.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: grype-${{ matrix.target }}
+          path: grype-${{ matrix.target }}-${{ needs.release-please.outputs.tag }}.json
+          retention-days: 30
 
   sign:
     name: sign (enabled from first hotel release)
@@ -104,8 +138,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-dist
+          pattern: release-dist-*
           path: dist
+          merge-multiple: true
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Keyless signatures
         run: for f in dist/*.tar.gz dist/*.zip; do cosign sign-blob --yes --bundle "$f.sigstore.json" "$f"; done
@@ -128,9 +163,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-dist
+          pattern: "{release-dist-*,grype-*}"
           path: dist
+          merge-multiple: true
       - name: Attach files and publish the draft release
         run: |
+          (cd dist && sha256sum ./* > SHA256SUMS)
           gh release upload "$TAG" dist/* --clobber
           gh release edit "$TAG" --draft=false

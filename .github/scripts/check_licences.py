@@ -10,6 +10,16 @@ import sys
 
 BLOCKED = re.compile(r"(?<!L)\bA?GPL|GNU (Affero )?General Public", re.IGNORECASE)
 LESSER = re.compile(r"\bLGPL|Lesser General Public|Library General Public", re.IGNORECASE)
+# Splits "GPL-3.0-only AND LGPL-3.0-only" or "MIT; GPLv2" into separate obligations.
+PARTS = re.compile(r"\s+(?:AND|OR|WITH)\s+|[;,/()]", re.IGNORECASE)
+
+
+def blocked(licence: str) -> bool:
+    """True if any single obligation in the licence text is GPL or AGPL (LGPL parts are fine)."""
+    for part in PARTS.split(licence):
+        if BLOCKED.search(part) and not LESSER.search(part):
+            return True
+    return False
 
 
 def main(path: str) -> int:
@@ -18,7 +28,7 @@ def main(path: str) -> int:
     bad = []
     for package in packages:
         licence = package.get("License", "")
-        if BLOCKED.search(licence) and not LESSER.search(licence):
+        if blocked(licence):
             bad.append(f"{package['Name']} {package['Version']}: {licence}")
     for line in bad:
         print(f"::error::Blocked licence: {line}")

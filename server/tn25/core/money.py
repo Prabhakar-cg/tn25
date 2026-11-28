@@ -1,8 +1,13 @@
 """Money in integer paise (Constitution Principle II).
 
 All amounts are ``int`` paise: ₹262.00 is ``26200``. Floats are rejected everywhere.
-Tax rates are ``int`` basis points: 5% is ``500``. Rounding is ROUND_HALF_UP to the paisa,
-applied once per tax component, so printed components always add up to the printed total.
+Tax rates are ``int`` basis points: 5% is ``500``. Rounding is ROUND_HALF_UP to the paisa.
+
+- Tax on a taxable value (``gst_on_taxable``): each component (CGST, SGST or IGST) is rounded
+  once, so CGST always equals SGST and the total is taxable value plus components.
+- Tax-inclusive prices (``gst_from_inclusive``): the taxable value is rounded, the tax is the
+  rest of the gross price, and that tax is split with any odd paisa going to SGST. CGST and SGST
+  can then differ by one paisa, and the total always equals the price on the menu.
 """
 
 from __future__ import annotations

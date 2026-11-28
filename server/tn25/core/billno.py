@@ -12,7 +12,7 @@ from datetime import date
 
 MAX_LENGTH = 16
 MAX_SEQUENCE = 999_999
-_SERIES = re.compile(r"^[A-Z][A-Z0-9]{0,2}$")
+_SERIES = re.compile(r"[A-Z][A-Z0-9]{0,2}")
 
 
 def financial_year_start(day: date) -> int:
@@ -28,7 +28,7 @@ def financial_year_label(day: date) -> str:
 
 def format_bill_number(series: str, day: date, sequence: int) -> str:
     """Build a bill number. ``series`` is 1-3 characters, starting with a capital letter."""
-    if not _SERIES.match(series):
+    if not _SERIES.fullmatch(series):
         raise ValueError(
             f"series must be 1-3 characters A-Z/0-9 starting with a letter: {series!r}"
         )

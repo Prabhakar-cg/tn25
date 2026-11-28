@@ -78,6 +78,8 @@ class TestGstOnTaxable:
     def test_half_paisa_rounds_up(self):
         # 2.5% of ₹1.01 = 2.525 paise -> 3
         assert gst_on_taxable(101, 500).cgst == 3
+        # 2.5% of ₹1.00 = 2.5 paise, exactly half -> 3 (half-even would give 2)
+        assert gst_on_taxable(100, 500).cgst == 3
 
     def test_igst(self):
         assert gst_on_taxable(25000, 1800, intra_state=False) == TaxBreakdown(25000, 0, 0, 4500)
@@ -106,6 +108,10 @@ class TestGstFromInclusive:
     def test_example(self):
         # ₹105.00 inclusive of 5% -> ₹100.00 + ₹5.00
         assert gst_from_inclusive(10500, 500) == TaxBreakdown(10000, 250, 250, 0)
+
+    def test_inclusive_odd_paisa_goes_to_sgst(self):
+        # ₹1.05 inclusive of 5% -> taxable 100, tax 5 split 2 + 3
+        assert gst_from_inclusive(105, 500) == TaxBreakdown(100, 2, 3, 0)
 
     def test_inter_state(self):
         assert gst_from_inclusive(11800, 1800, intra_state=False) == TaxBreakdown(10000, 0, 0, 1800)

@@ -63,6 +63,14 @@ function Get-VerifiedFile([string]$Uri, [string]$Sha256, [string]$OutFile) {
     Move-Item -LiteralPath $tmp -Destination $OutFile -Force
 }
 
+function Stop-CounterService {
+    # WinSW `stop` returns before shutdown finishes; `stopwait` waits for the Stopped state.
+    if (-not (Get-Service -Name $ServiceId -ErrorAction SilentlyContinue)) { return }
+    & $ServiceExe stopwait | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not stop the $ServiceId service (exit $LASTEXITCODE)" }
+    if ((Get-Service -Name $ServiceId).Status -ne 'Stopped') { throw "The $ServiceId service did not stop" }
+}
+
 if (-not (Test-Path (Join-Path $RepoDir 'server\manage.py'))) {
     throw "Run this script from a clone of the tn25 repository ($RepoDir has no server\manage.py)."
 }
@@ -93,13 +101,13 @@ Step "Installing uv $UvVersion (checksum verified)" {
 Step "Installing WinSW $WinSwVersion (checksum verified)" {
     if (-not (Test-Path $ServiceExe) -or
         (Get-FileHash -Algorithm SHA256 $ServiceExe).Hash.ToLowerInvariant() -ne $WinSwSha256) {
-        if (Get-Service -Name $ServiceId -ErrorAction SilentlyContinue) { & $ServiceExe stop | Out-Null }
+        if (Test-Path $ServiceExe) { Stop-CounterService }
         Get-VerifiedFile -Uri $WinSwUrl -Sha256 $WinSwSha256 -OutFile $ServiceExe
     }
 }
 
 Step 'Stopping the running service (if any)' {
-    if (Get-Service -Name $ServiceId -ErrorAction SilentlyContinue) { & $ServiceExe stop | Out-Null }
+    Stop-CounterService
 }
 
 Step 'Copying application code' {
@@ -121,7 +129,7 @@ Step "Installing Python $PythonVersion and counter dependencies" {
     } finally { Pop-Location }
 }
 
-Step 'Creating counter settings (kept on update)' {
+Step 'Creating counter settings (kept on update) and locking them down' {
     if (-not (Test-Path $EnvFile)) {
         $bytes = New-Object byte[] 48
         [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
@@ -132,14 +140,25 @@ Step 'Creating counter settings (kept on update)' {
             "DJANGO_SECRET_KEY=$secret",
             'DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost'
         )
-        # Only SYSTEM and Administrators may read the secret.
-        icacls $EnvFile /inheritance:r /grant:r 'SYSTEM:(F)' 'Administrators:(F)' | Out-Null
     }
+    # Every run: only SYSTEM (S-1-5-18) and Administrators (S-1-5-32-544) may read the secret.
+    # SIDs work on Windows in any language, where group names are translated.
+    icacls $EnvFile /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not restrict access to $EnvFile (icacls exit $LASTEXITCODE)" }
+    $global:LASTEXITCODE = 0
+    $allowed = @('S-1-5-18', 'S-1-5-32-544')
+    $acl = Get-Acl -LiteralPath $EnvFile
+    $others = $acl.Access | Where-Object {
+        $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -notin $allowed
+    }
+    if (-not $acl.AreAccessRulesProtected -or $others) { throw "$EnvFile is readable by more than SYSTEM and Administrators" }
 }
 
 Step 'Writing the service definition' {
     $template = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'tn25-counter.xml')
-    $xml = $template.Replace('__APP_DIR__', $AppDir).Replace('__DATA_DIR__', $DataDir).Replace('__PORT__', "$Port")
+    $esc = { param([string]$Value) [Security.SecurityElement]::Escape($Value) }
+    $xml = $template.Replace('__APP_DIR__', (& $esc $AppDir)).Replace('__DATA_DIR__', (& $esc $DataDir)).Replace('__PORT__', "$Port")
+    [void][xml]$xml   # stop here if the result is not valid XML
     Set-Content -LiteralPath $ServiceXml -Value $xml -Encoding utf8
 }
 

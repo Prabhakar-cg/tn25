@@ -37,9 +37,17 @@ ARCH="$(uname -m)"
 
 HOST_SHORT="$(hostname -s)"
 TN25_HOSTNAMES="${TN25_HOSTNAMES:-$HOST_SHORT.local localhost}"
+# An explicit TN25_BACKUP_DIR wins; otherwise keep what an earlier install chose.
+if [[ -z "${TN25_BACKUP_DIR:-}" && -f "$ENV_FILE" ]]; then
+  TN25_BACKUP_DIR="$(sed -n 's/^TN25_BACKUP_DIR=//p' "$ENV_FILE")"
+fi
 TN25_BACKUP_DIR="${TN25_BACKUP_DIR:-/var/backups/tn25}"
 
 log "Checking internet access"
+if ! command -v curl >/dev/null; then
+  apt-get update -qq || die "could not reach the package servers"
+  apt-get install -y -qq curl ca-certificates >/dev/null || die "could not install curl"
+fi
 curl -fsS --max-time 15 -o /dev/null https://pypi.org/simple/ || die "no internet access (needed to download packages)"
 
 log "Installing system packages"
@@ -98,14 +106,21 @@ TN25_BACKUP_KEEP_DAYS=30
 EOF
   chown root:"$APP_USER" "$ENV_FILE"
   chmod 0640 "$ENV_FILE"
-  sudo -u postgres psql -q -v ON_ERROR_STOP=1 -v pw="$db_password" <<'SQL'
+else
+  echo "Keeping existing settings in $ENV_FILE"
+  db_password="$(sed -n 's#^DATABASE_URL=postgres://tn25:\([^@]*\)@.*#\1#p' "$ENV_FILE")"
+  [[ -n "$db_password" ]] || die "could not read the database password from $ENV_FILE"
+  if ! grep -qx "TN25_BACKUP_DIR=$TN25_BACKUP_DIR" "$ENV_FILE"; then
+    sed -i "s#^TN25_BACKUP_DIR=.*#TN25_BACKUP_DIR=$TN25_BACKUP_DIR#" "$ENV_FILE"
+    echo "Backups now go to $TN25_BACKUP_DIR"
+  fi
+fi
+# Every run: make sure the role and database exist, so a half-finished install recovers.
+sudo -u postgres psql -q -v ON_ERROR_STOP=1 -v pw="$db_password" <<'SQL'
 SELECT 'CREATE ROLE tn25 LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'tn25')\gexec
 ALTER ROLE tn25 WITH LOGIN PASSWORD :'pw';
 SELECT 'CREATE DATABASE tn25 OWNER tn25' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'tn25')\gexec
 SQL
-else
-  echo "Keeping existing settings in $ENV_FILE"
-fi
 
 log "Running database migrations and collecting static files"
 as_app bash -c "set -a; . '$ENV_FILE'; set +a; cd '$APP_DIR' && .venv/bin/python manage.py migrate --noinput && .venv/bin/python manage.py collectstatic --noinput -v 0"

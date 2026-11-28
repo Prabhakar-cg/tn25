@@ -45,7 +45,7 @@ jobs:
       - name: No GPL or AGPL packages in shipped dependencies (LGPL allowed)
         working-directory: server
         run: |
-          uv run --no-sync --with pip-licenses==5.0.0 pip-licenses --format=json --with-system > licences.json
+          uv run --no-sync --with pip-licenses==5.5.5 pip-licenses --format=json --with-system > licences.json
           python3 ../.github/scripts/check_licences.py licences.json
 
   osv-scan:

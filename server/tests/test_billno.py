@@ -29,7 +29,7 @@ def test_format_example():
     assert format_bill_number("A", date(2026, 11, 28), 142) == "A/26-27/000142"
 
 
-@pytest.mark.parametrize("series", ["", "a", "1A", "ABCD", "A-1"])
+@pytest.mark.parametrize("series", ["", "a", "1A", "ABCD", "A-1", "A\n"])
 def test_rejects_bad_series(series):
     with pytest.raises(ValueError):
         format_bill_number(series, date(2026, 11, 28), 1)
