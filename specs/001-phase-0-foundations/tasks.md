@@ -1,0 +1,43 @@
+# Tasks: Phase 0 — Foundations
+
+**Input**: [spec.md](./spec.md), [plan.md](./plan.md)
+
+## Phase 1: Setup
+
+- [x] T001 Initialise Spec Kit and ratify constitution v1.0.0 (`.specify/`, `.claude/skills/`)
+- [x] T002 Record product, architecture and roadmap in `docs/`
+- [x] T003 Write spec, plan and tasks for `001-phase-0-foundations`
+
+## Phase 2: Django skeleton (US2, US3)
+
+- [ ] T010 [P] Create uv project `server/pyproject.toml` with pinned dependencies and tool config
+- [ ] T011 Create Django project `server/tn25/` with mode-aware `settings.py`
+- [ ] T012 [P] Write tests for `money.py` (unit + hypothesis) in `server/tests/test_money.py`
+- [ ] T013 Implement `server/tn25/core/money.py`
+- [ ] T014 [P] Write tests for `billno.py` in `server/tests/test_billno.py`
+- [ ] T015 Implement `server/tn25/core/billno.py`
+- [ ] T016 Write tests for `/healthz` in both modes; implement `server/tn25/core/views.py`
+- [ ] T017 Add Celery app and `ping` task (server mode only) with eager-mode test
+- [ ] T018 Expose OpenAPI schema at `/api/schema/` with test
+
+## Phase 3: Install scripts (US2, US3)
+
+- [ ] T020 [P] `deploy/setup.sh`, `deploy/Caddyfile`, `deploy/systemd/*` (idempotent, SHA-pinned uv)
+- [ ] T021 [P] `counter/install.ps1` with `-DryRun`, `counter/tn25-counter.xml`, `counter/run_counter.py`
+
+## Phase 4: GitHub automation (US1, US4)
+
+- [ ] T030 Composite action `.github/actions/setup-uv`
+- [ ] T031 `ci.yml` (lint, test-server, test-counter, pi-setup)
+- [ ] T032 Update `sonarcloud.yml` to consume CI coverage and run on develop
+- [ ] T033 `security.yml`
+- [ ] T034 `pr-checks.yml` and `.github/pull_request_template.md`
+- [ ] T035 `release.yml` with release-please config, SBOM, Grype, gated environment, signing disabled
+- [ ] T036 `nightly.yml`
+- [ ] T037 Extend `.github/dependabot.yml` to uv/pip
+- [ ] T038 `.coderabbit.yaml` with constitution review rules
+
+## Phase 5: Polish
+
+- [ ] T040 README with quick start for Pi and Windows
+- [ ] T041 Owner checklist for GitHub settings (plan.md section) linked from the PR
