@@ -1,0 +1,59 @@
+name: PR checks
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    name: pr-title
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            docs
+            test
+            refactor
+            perf
+            build
+            ci
+            chore
+            revert
+
+  spec-link:
+    name: spec-link
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: PR links a spec in specs/ (or has the no-spec label)
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          NO_SPEC: ${{ contains(github.event.pull_request.labels.*.name, 'no-spec') }}
+        run: |
+          if [ "$PR_AUTHOR" = "dependabot[bot]" ]; then
+            echo "Dependabot PR: spec link not required."; exit 0
+          fi
+          if [ "$NO_SPEC" = "true" ]; then
+            echo "no-spec label present."; exit 0
+          fi
+          if printf '%s' "$PR_BODY" | grep -Eq 'specs/[0-9]{3}-[a-z0-9-]+'; then
+            echo "Spec link found."; exit 0
+          fi
+          echo "::error::Link the spec this PR implements (for example specs/001-phase-0-foundations/spec.md) in the PR description, or add the no-spec label for a tiny fix."
+          exit 1

@@ -105,17 +105,20 @@ target lives beside it in `counter/` and `deploy/`.
 | Workflow | Trigger | Jobs |
 | --- | --- | --- |
 | `ci.yml` | PR, push to develop/main | `lint` (ruff, format, mypy, migrations check); `test-server` (pytest on PostgreSQL 16 + Redis 7 services, coverage artifact); `test-counter` (windows-latest, counter mode, `install.ps1 -DryRun`); `pi-setup` (ubuntu-24.04-arm, shellcheck + full `setup.sh` run + health check) |
-| `sonarcloud.yml` | `workflow_run` of CI, push to main/develop | downloads coverage artifact, runs scan (existing OIDC auth kept) |
-| `security.yml` | PR, push, weekly | dependency-review (fail on high severity, deny GPL/AGPL), OSV-Scanner on `uv.lock`, gitleaks, CodeQL (python, actions), actionlint, zizmor |
+| `sonarcloud.yml` | PR, push to main/develop | runs tests with coverage itself (avoids the risky `workflow_run` trigger), then scans; existing OIDC auth kept |
+| `security.yml` | PR, push, weekly | dependency-review (fail on high severity, deny GPL/AGPL), licence-check of installed Python packages (LGPL allowed), OSV-Scanner on `uv.lock`, gitleaks, CodeQL (python, actions), actionlint and zizmor |
 | `pr-checks.yml` | PR | Conventional Commit title; spec link or `no-spec` label (Dependabot exempt) |
+| `.coderabbit.yaml` | PR | CodeRabbit review rules from the constitution; requests changes when rules are broken |
 | `release.yml` | push to main | release-please; on release: build bundles, CycloneDX SBOM, Grype, upload; `release` environment gate; signing job present but disabled (`if: false`) until first hotel release |
 | `nightly.yml` | daily 02:30 IST | long hypothesis profile, OSV scan of main, OpenSSF Scorecard |
 
 ## Owner actions in GitHub settings (Claude cannot change these)
 
 1. Branch protection for `develop` and `main`: require PR, require status checks `lint`,
-   `test-server`, `test-counter`, `pi-setup`, `dependency-review`, `osv-scan`, `gitleaks`,
-   `pr-title`, `spec-link`, `SonarCloud Code Analysis`, and CodeRabbit's check; block force push.
+   `test-server`, `test-counter`, `pi-setup`, `dependency-review`, `licence-check`, `osv-scan`,
+   `gitleaks`, `codeql (python)`, `codeql (actions)`, `workflow-lint`, `pr-title`, `spec-link`,
+   `Build and analyze` (SonarCloud) and CodeRabbit; require 1 approving review (CodeRabbit's
+   approval counts once `request_changes_workflow` is on); block force push.
 2. Environment `release`: required reviewer = Prabha; deployment branches = `main` only.
 3. Settings → Code security: enable Dependency graph, Dependabot alerts, secret scanning and push
    protection.

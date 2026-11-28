@@ -1,0 +1,157 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DJANGO_SECRET_KEY: ci-only-not-a-secret
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+      - name: Ruff lint
+        working-directory: server
+        run: uv run ruff check --output-format=github .
+      - name: Ruff format
+        working-directory: server
+        run: uv run ruff format --check .
+      - name: Mypy
+        working-directory: server
+        run: uv run mypy .
+      - name: Migrations are up to date
+        working-directory: server
+        run: uv run python manage.py makemigrations --check --dry-run
+      - name: Shellcheck
+        run: shellcheck deploy/*.sh
+
+  test-server:
+    name: test-server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: tn25
+          POSTGRES_PASSWORD: tn25
+          POSTGRES_DB: tn25
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U tn25" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://tn25:tn25@localhost:5432/tn25
+      REDIS_URL: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+      - name: Tests on PostgreSQL with coverage
+        working-directory: server
+        run: uv run pytest --cov --cov-report=term --cov-report=xml:coverage.xml
+      - name: Health check against real PostgreSQL and Redis
+        working-directory: server
+        run: |
+          uv run python manage.py migrate --noinput
+          uv run python manage.py runserver 127.0.0.1:8000 --noreload &
+          for _ in $(seq 1 20); do curl -fsS http://127.0.0.1:8000/healthz && exit 0; sleep 1; done
+          exit 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: server/coverage.xml
+          retention-days: 7
+
+  test-counter:
+    name: test-counter
+    runs-on: windows-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+      - name: Tests on Windows (SQLite)
+        working-directory: server
+        shell: bash
+        run: uv run pytest -q
+      - name: Lint install.ps1 (PSScriptAnalyzer)
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -RequiredVersion 1.23.0
+          $issues = Invoke-ScriptAnalyzer -Path counter/install.ps1 -Severity Error,Warning -ExcludeRule PSAvoidUsingWriteHost
+          $issues | Format-Table -AutoSize
+          if ($issues) { exit 1 }
+      - name: install.ps1 dry run
+        shell: pwsh
+        run: ./counter/install.ps1 -DryRun
+      - name: install.ps1 real install (runner is administrator)
+        shell: pwsh
+        run: ./counter/install.ps1
+      - name: Service is running in counter mode
+        shell: pwsh
+        run: |
+          Get-Service Tn25Counter | Format-List Name, Status, StartType
+          $h = Invoke-RestMethod http://127.0.0.1:8765/healthz
+          $h | ConvertTo-Json
+          if ($h.mode -ne 'counter') { exit 1 }
+      - name: install.ps1 again (update in place)
+        shell: pwsh
+        run: ./counter/install.ps1
+      - name: Service logs on failure
+        if: failure()
+        shell: pwsh
+        run: Get-ChildItem "$env:ProgramData\Tn25\logs" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 50 }
+
+  pi-setup:
+    name: pi-setup
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: setup.sh on arm64 (same CPU type as the Raspberry Pi)
+        run: sudo TN25_HOSTNAMES=localhost ./deploy/setup.sh
+      - name: setup.sh again (idempotent)
+        run: sudo TN25_HOSTNAMES=localhost ./deploy/setup.sh
+      - name: Services start and stay up
+        run: |
+          systemctl is-active tn25-web tn25-worker tn25-beat caddy postgresql redis-server
+          systemctl is-enabled tn25-backup.timer
+          curl -fsS --insecure https://localhost/healthz
+      - name: Nightly backup works
+        run: |
+          sudo systemctl start tn25-backup.service
+          sudo ls -l /var/backups/tn25
+      - name: Logs on failure
+        if: failure()
+        run: sudo journalctl -u tn25-web -u tn25-worker -u tn25-beat -u caddy --no-pager -n 100

@@ -22,22 +22,22 @@
 
 ## Phase 3: Install scripts (US2, US3)
 
-- [x] T020 [P] `deploy/setup.sh`, `deploy/Caddyfile`, `deploy/systemd/*` (idempotent, SHA-pinned uv)
+- [x] T020 [P] `deploy/setup.sh` (writes the Caddyfile), `deploy/backup.sh`, `deploy/systemd/*` (idempotent, SHA-pinned uv)
 - [x] T021 [P] `counter/install.ps1` with `-DryRun`, `counter/tn25-counter.xml`, `server/tn25/counter_service.py`
 
 ## Phase 4: GitHub automation (US1, US4)
 
-- [ ] T030 Composite action `.github/actions/setup-uv`
-- [ ] T031 `ci.yml` (lint, test-server, test-counter, pi-setup)
-- [ ] T032 Update `sonarcloud.yml` to consume CI coverage and run on develop
-- [ ] T033 `security.yml`
-- [ ] T034 `pr-checks.yml` and `.github/pull_request_template.md`
-- [ ] T035 `release.yml` with release-please config, SBOM, Grype, gated environment, signing disabled
-- [ ] T036 `nightly.yml`
-- [ ] T037 Extend `.github/dependabot.yml` to uv/pip
-- [ ] T038 `.coderabbit.yaml` with constitution review rules
+- [x] T030 Composite action `.github/actions/setup-uv`
+- [x] T031 `ci.yml` (lint, test-server, test-counter, pi-setup)
+- [x] T032 Update `sonarcloud.yml` to consume CI coverage and run on develop
+- [x] T033 `security.yml`
+- [x] T034 `pr-checks.yml` and `.github/pull_request_template.md`
+- [x] T035 `release.yml` with release-please config, SBOM, Grype, gated environment, signing disabled
+- [x] T036 `nightly.yml`
+- [x] T037 Extend `.github/dependabot.yml` to uv/pip
+- [x] T038 `.coderabbit.yaml` with constitution review rules
 
 ## Phase 5: Polish
 
-- [ ] T040 README with quick start for Pi and Windows
-- [ ] T041 Owner checklist for GitHub settings (plan.md section) linked from the PR
+- [x] T040 README with quick start for Pi and Windows
+- [x] T041 Owner checklist for GitHub settings (plan.md section) linked from the PR
