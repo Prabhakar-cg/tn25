@@ -14,7 +14,9 @@ import environ
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 env = environ.Env()
-environ.Env.read_env(BASE_DIR / ".env", overwrite=False)
+# Optional env file: TN25_ENV_FILE (the Windows counter keeps its secret key in ProgramData),
+# otherwise server/.env for local development.
+environ.Env.read_env(env.str("TN25_ENV_FILE", default=str(BASE_DIR / ".env")), overwrite=False)
 
 Mode = Literal["server", "counter"]
 _mode = env.str("TN25_MODE", default="server")

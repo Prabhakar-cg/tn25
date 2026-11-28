@@ -1,0 +1,181 @@
+<#
+.SYNOPSIS
+  Installs or updates the Tn25 counter on a Windows PC.
+
+.DESCRIPTION
+  Sets up the Tn25 counter as a Windows service (WinSW) running Django in counter mode with a
+  local SQLite database, and adds a desktop shortcut that opens the cashier screen in a
+  full-screen browser window. Every downloaded tool is checked against a pinned SHA-256.
+  Safe to run again: it updates the app in place and keeps data and settings.
+
+.EXAMPLE
+  # From a clone of the repository, in PowerShell opened "Run as administrator":
+  Set-ExecutionPolicy -Scope Process Bypass
+  .\counter\install.ps1
+
+.EXAMPLE
+  .\counter\install.ps1 -DryRun   # print every step without changing anything (used in CI)
+#>
+[CmdletBinding()]
+param(
+    [switch]$DryRun,
+    [string]$InstallDir = "$env:ProgramFiles\Tn25",
+    [string]$DataDir = "$env:ProgramData\Tn25",
+    [ValidateRange(1024, 65535)][int]$Port = 8765
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+
+# Pinned tools (update together with their checksums).
+$UvVersion = '0.11.32'
+$UvUrl = "https://github.com/astral-sh/uv/releases/download/$UvVersion/uv-x86_64-pc-windows-msvc.zip"
+$UvSha256 = 'acfde570451cfdb8689fa159a138ee805ba4e241c466432750302c86254b0984'
+$WinSwVersion = 'v2.12.0'
+$WinSwUrl = "https://github.com/winsw/winsw/releases/download/$WinSwVersion/WinSW-x64.exe"
+$WinSwSha256 = '05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da'
+$PythonVersion = '3.12'
+$ServiceId = 'Tn25Counter'
+
+$RepoDir = Split-Path -Parent $PSScriptRoot
+$AppDir = Join-Path $InstallDir 'app'
+$BinDir = Join-Path $InstallDir 'bin'
+$ServiceExe = Join-Path $BinDir 'tn25-counter.exe'
+$ServiceXml = Join-Path $BinDir 'tn25-counter.xml'
+$EnvFile = Join-Path $DataDir 'counter.env'
+$Url = "http://127.0.0.1:$Port/"
+
+function Step([string]$Description, [scriptblock]$Action) {
+    Write-Host "==> $Description"
+    if ($DryRun) { Write-Host '    (dry run: skipped)'; return }
+    & $Action
+}
+
+function Get-VerifiedFile([string]$Uri, [string]$Sha256, [string]$OutFile) {
+    $tmp = "$OutFile.download"
+    Invoke-WebRequest -Uri $Uri -OutFile $tmp -UseBasicParsing
+    $actual = (Get-FileHash -Algorithm SHA256 -Path $tmp).Hash.ToLowerInvariant()
+    if ($actual -ne $Sha256) {
+        Remove-Item -LiteralPath $tmp -Force
+        throw "Checksum mismatch for $Uri (expected $Sha256, got $actual). Install stopped."
+    }
+    Move-Item -LiteralPath $tmp -Destination $OutFile -Force
+}
+
+if (-not (Test-Path (Join-Path $RepoDir 'server\manage.py'))) {
+    throw "Run this script from a clone of the tn25 repository ($RepoDir has no server\manage.py)."
+}
+if (-not $DryRun) {
+    $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        throw 'Please run PowerShell as administrator.'
+    }
+}
+
+Write-Host "Tn25 counter install: $InstallDir (data: $DataDir, port: $Port)"
+
+Step 'Creating folders' {
+    New-Item -ItemType Directory -Force -Path $InstallDir, $BinDir, $AppDir, $DataDir, (Join-Path $DataDir 'logs') | Out-Null
+}
+
+Step "Installing uv $UvVersion (checksum verified)" {
+    $uvExe = Join-Path $BinDir 'uv.exe'
+    $current = if (Test-Path $uvExe) { (& $uvExe --version).Split(' ')[1] } else { '' }
+    if ($current -ne $UvVersion) {
+        $zip = Join-Path $env:TEMP "uv-$UvVersion.zip"
+        Get-VerifiedFile -Uri $UvUrl -Sha256 $UvSha256 -OutFile $zip
+        Expand-Archive -LiteralPath $zip -DestinationPath $BinDir -Force
+        Remove-Item -LiteralPath $zip -Force
+    }
+}
+
+Step "Installing WinSW $WinSwVersion (checksum verified)" {
+    if (-not (Test-Path $ServiceExe) -or
+        (Get-FileHash -Algorithm SHA256 $ServiceExe).Hash.ToLowerInvariant() -ne $WinSwSha256) {
+        if (Get-Service -Name $ServiceId -ErrorAction SilentlyContinue) { & $ServiceExe stop | Out-Null }
+        Get-VerifiedFile -Uri $WinSwUrl -Sha256 $WinSwSha256 -OutFile $ServiceExe
+    }
+}
+
+Step 'Stopping the running service (if any)' {
+    if (Get-Service -Name $ServiceId -ErrorAction SilentlyContinue) { & $ServiceExe stop | Out-Null }
+}
+
+Step 'Copying application code' {
+    $src = Join-Path $RepoDir 'server'
+    robocopy $src $AppDir /MIR /XD .venv var __pycache__ /XF .env /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "Copy failed (robocopy exit $LASTEXITCODE)" }
+    $global:LASTEXITCODE = 0
+}
+
+Step "Installing Python $PythonVersion and counter dependencies" {
+    $env:UV_PYTHON_INSTALL_DIR = Join-Path $InstallDir 'python'
+    $env:UV_CACHE_DIR = Join-Path $InstallDir 'cache'
+    Push-Location $AppDir
+    try {
+        & (Join-Path $BinDir 'uv.exe') python install $PythonVersion
+        if ($LASTEXITCODE -ne 0) { throw 'Python install failed' }
+        & (Join-Path $BinDir 'uv.exe') sync --frozen --no-dev --extra counter
+        if ($LASTEXITCODE -ne 0) { throw 'Dependency install failed' }
+    } finally { Pop-Location }
+}
+
+Step 'Creating counter settings (kept on update)' {
+    if (-not (Test-Path $EnvFile)) {
+        $bytes = New-Object byte[] 48
+        [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+        $secret = [Convert]::ToBase64String($bytes)
+        Set-Content -LiteralPath $EnvFile -Encoding ascii -Value @(
+            'TN25_MODE=counter',
+            'DJANGO_DEBUG=false',
+            "DJANGO_SECRET_KEY=$secret",
+            'DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost'
+        )
+        # Only SYSTEM and Administrators may read the secret.
+        icacls $EnvFile /inheritance:r /grant:r 'SYSTEM:(F)' 'Administrators:(F)' | Out-Null
+    }
+}
+
+Step 'Writing the service definition' {
+    $template = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'tn25-counter.xml')
+    $xml = $template.Replace('__APP_DIR__', $AppDir).Replace('__DATA_DIR__', $DataDir).Replace('__PORT__', "$Port")
+    Set-Content -LiteralPath $ServiceXml -Value $xml -Encoding utf8
+}
+
+Step 'Installing and starting the Tn25Counter service' {
+    if (-not (Get-Service -Name $ServiceId -ErrorAction SilentlyContinue)) {
+        & $ServiceExe install
+        if ($LASTEXITCODE -ne 0) { throw 'Service install failed' }
+    }
+    & $ServiceExe start
+    if ($LASTEXITCODE -ne 0) { throw 'Service start failed' }
+}
+
+Step 'Adding the "Tn25 Counter" desktop shortcut' {
+    $browser = @(
+        "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+        "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+        "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $browser) { Write-Warning "Edge or Chrome not found; open the counter at $Url"; return }
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'Tn25 Counter.lnk'))
+    $link.TargetPath = $browser
+    $link.Arguments = "--app=$Url --start-fullscreen"
+    $link.Save()
+}
+
+Step 'Checking health' {
+    $ok = $false
+    foreach ($i in 1..30) {
+        try {
+            $health = Invoke-RestMethod -Uri "$($Url)healthz" -TimeoutSec 2
+            if ($health.mode -eq 'counter') { $ok = $true; break }
+        } catch { Start-Sleep -Seconds 2 }
+    }
+    if (-not $ok) { throw "The counter did not respond at $Url. Logs: $DataDir\logs" }
+    Write-Host "Tn25 counter is running at $Url"
+}
+
+Write-Host 'Done.'

@@ -10,20 +10,20 @@
 
 ## Phase 2: Django skeleton (US2, US3)
 
-- [ ] T010 [P] Create uv project `server/pyproject.toml` with pinned dependencies and tool config
-- [ ] T011 Create Django project `server/tn25/` with mode-aware `settings.py`
-- [ ] T012 [P] Write tests for `money.py` (unit + hypothesis) in `server/tests/test_money.py`
-- [ ] T013 Implement `server/tn25/core/money.py`
-- [ ] T014 [P] Write tests for `billno.py` in `server/tests/test_billno.py`
-- [ ] T015 Implement `server/tn25/core/billno.py`
-- [ ] T016 Write tests for `/healthz` in both modes; implement `server/tn25/core/views.py`
-- [ ] T017 Add Celery app and `ping` task (server mode only) with eager-mode test
-- [ ] T018 Expose OpenAPI schema at `/api/schema/` with test
+- [x] T010 [P] Create uv project `server/pyproject.toml` with pinned dependencies and tool config
+- [x] T011 Create Django project `server/tn25/` with mode-aware `settings.py`
+- [x] T012 [P] Write tests for `money.py` (unit + hypothesis) in `server/tests/test_money.py`
+- [x] T013 Implement `server/tn25/core/money.py`
+- [x] T014 [P] Write tests for `billno.py` in `server/tests/test_billno.py`
+- [x] T015 Implement `server/tn25/core/billno.py`
+- [x] T016 Write tests for `/healthz` in both modes; implement `server/tn25/core/views.py`
+- [x] T017 Add Celery app and `ping` task (server mode only) with eager-mode test
+- [x] T018 Expose OpenAPI schema at `/api/schema/` with test
 
 ## Phase 3: Install scripts (US2, US3)
 
-- [ ] T020 [P] `deploy/setup.sh`, `deploy/Caddyfile`, `deploy/systemd/*` (idempotent, SHA-pinned uv)
-- [ ] T021 [P] `counter/install.ps1` with `-DryRun`, `counter/tn25-counter.xml`, `counter/run_counter.py`
+- [x] T020 [P] `deploy/setup.sh`, `deploy/Caddyfile`, `deploy/systemd/*` (idempotent, SHA-pinned uv)
+- [x] T021 [P] `counter/install.ps1` with `-DryRun`, `counter/tn25-counter.xml`, `server/tn25/counter_service.py`
 
 ## Phase 4: GitHub automation (US1, US4)
 

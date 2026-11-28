@@ -1,0 +1,22 @@
+[Unit]
+Description=Tn25 web (Django + Gunicorn)
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+User=tn25
+Group=tn25
+WorkingDirectory=/opt/tn25/app
+EnvironmentFile=/etc/tn25/tn25.env
+ExecStart=/opt/tn25/app/.venv/bin/gunicorn tn25.wsgi:application --bind 127.0.0.1:8000 --workers 3 --access-logfile -
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/tn25/var
+
+[Install]
+WantedBy=multi-user.target

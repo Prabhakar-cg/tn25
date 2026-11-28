@@ -84,7 +84,7 @@ server/
 counter/
 ├── install.ps1
 ├── tn25-counter.xml        # WinSW service definition
-└── run_counter.py          # Waitress entry point
+└── (entry point: server/tn25/counter_service.py, run by WinSW)
 deploy/
 ├── setup.sh
 ├── Caddyfile
