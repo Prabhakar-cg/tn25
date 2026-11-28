@@ -1,0 +1,87 @@
+[project]
+name = "tn25"
+version = "0.1.0"
+description = "Billing, stock and analytics platform for Tamil Nadu hotels"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "django>=5.2,<5.3",
+    "djangorestframework>=3.16,<4",
+    "drf-spectacular>=0.28,<1",
+    "django-environ>=0.12,<1",
+]
+
+[project.optional-dependencies]
+# Server mode: PostgreSQL, Redis/Celery, Gunicorn (Linux only).
+server = [
+    "psycopg[binary]>=3.2,<4",
+    "celery>=5.5,<6",
+    "redis>=5.2,<7",
+    "gunicorn>=23,<24; sys_platform != 'win32'",
+]
+# Counter mode: Waitress serves Django on the Windows counter PC.
+counter = [
+    "waitress>=3.0,<4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-django>=4.9",
+    "pytest-cov>=6.0",
+    "pytest-env>=1.1",
+    "hypothesis>=6.120",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "django-stubs[compatible-mypy]>=5.1",
+    "djangorestframework-stubs[compatible-mypy]>=3.15",
+    "celery-types>=0.22",
+    "cyclonedx-bom>=5.1",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "DJ", "N", "SIM", "RUF"]
+ignore = ["S101"]  # assert is fine in tests
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["mypy_django_plugin.main", "mypy_drf_plugin.main"]
+exclude = ["^manage\\.py$"]
+
+[[tool.mypy.overrides]]
+module = ["environ.*", "waitress.*", "drf_spectacular.*", "hypothesis.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+disallow_untyped_defs = false
+
+[tool.django-stubs]
+django_settings_module = "tn25.settings"
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "tn25.settings"
+addopts = "-ra --strict-markers"
+env = [
+    "D:DJANGO_SECRET_KEY=test-only-secret-key",
+    "D:CELERY_TASK_ALWAYS_EAGER=true",
+]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["tn25"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
