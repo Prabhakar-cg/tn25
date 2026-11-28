@@ -110,7 +110,7 @@ else
   echo "Keeping existing settings in $ENV_FILE"
   db_password="$(sed -n 's#^DATABASE_URL=postgres://tn25:\([^@]*\)@.*#\1#p' "$ENV_FILE")"
   [[ -n "$db_password" ]] || die "could not read the database password from $ENV_FILE"
-  if ! grep -qx "TN25_BACKUP_DIR=$TN25_BACKUP_DIR" "$ENV_FILE"; then
+  if ! grep -Fqx "TN25_BACKUP_DIR=$TN25_BACKUP_DIR" "$ENV_FILE"; then
     sed -i "s#^TN25_BACKUP_DIR=.*#TN25_BACKUP_DIR=$TN25_BACKUP_DIR#" "$ENV_FILE"
     echo "Backups now go to $TN25_BACKUP_DIR"
   fi
