@@ -63,7 +63,7 @@ function Get-VerifiedFile([string]$Uri, [string]$Sha256, [string]$OutFile) {
     Move-Item -LiteralPath $tmp -Destination $OutFile -Force
 }
 
-function Stop-CounterService {
+function Wait-CounterServiceStopped {
     # WinSW `stop` returns before shutdown finishes; `stopwait` waits for the Stopped state.
     if (-not (Get-Service -Name $ServiceId -ErrorAction SilentlyContinue)) { return }
     & $ServiceExe stopwait | Out-Null
@@ -101,13 +101,13 @@ Step "Installing uv $UvVersion (checksum verified)" {
 Step "Installing WinSW $WinSwVersion (checksum verified)" {
     if (-not (Test-Path $ServiceExe) -or
         (Get-FileHash -Algorithm SHA256 $ServiceExe).Hash.ToLowerInvariant() -ne $WinSwSha256) {
-        if (Test-Path $ServiceExe) { Stop-CounterService }
+        if (Test-Path $ServiceExe) { Wait-CounterServiceStopped }
         Get-VerifiedFile -Uri $WinSwUrl -Sha256 $WinSwSha256 -OutFile $ServiceExe
     }
 }
 
 Step 'Stopping the running service (if any)' {
-    Stop-CounterService
+    Wait-CounterServiceStopped
 }
 
 Step 'Copying application code' {
