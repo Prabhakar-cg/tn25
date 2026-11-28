@@ -144,7 +144,14 @@ jobs:
       - name: setup.sh again (idempotent, and moves backups to a new folder)
         run: |
           sudo TN25_HOSTNAMES=localhost TN25_BACKUP_DIR=/var/backups/tn25-usb ./deploy/setup.sh
-          sudo grep -x 'TN25_BACKUP_DIR=/var/backups/tn25-usb' /etc/tn25/tn25.env
+          sudo grep -Fx 'TN25_BACKUP_DIR=/var/backups/tn25-usb' /etc/tn25/tn25.env
+      - name: setup.sh again (a folder name with a dot is a literal change, not a regex)
+        run: |
+          sudo TN25_HOSTNAMES=localhost TN25_BACKUP_DIR=/var/backups/tn25.usb ./deploy/setup.sh
+          sudo grep -Fx 'TN25_BACKUP_DIR=/var/backups/tn25.usb' /etc/tn25/tn25.env
+          if sudo grep -Fx 'TN25_BACKUP_DIR=/var/backups/tn25-usb' /etc/tn25/tn25.env; then
+            echo "::error::old backup folder still in the env file"; exit 1
+          fi
       - name: Services start and stay up
         run: |
           for unit in tn25-web tn25-worker tn25-beat caddy postgresql redis-server; do
@@ -155,8 +162,8 @@ jobs:
       - name: Nightly backup works
         run: |
           sudo systemctl start tn25-backup.service
-          sudo ls -l /var/backups/tn25-usb
-          sudo find /var/backups/tn25-usb -maxdepth 1 -name 'tn25-*.dump' -size +0 | grep -q .
+          sudo ls -l /var/backups/tn25.usb
+          sudo find /var/backups/tn25.usb -maxdepth 1 -name 'tn25-*.dump' -size +0 | grep -q .
       - name: Logs on failure
         if: failure()
         run: sudo journalctl -u tn25-web -u tn25-worker -u tn25-beat -u tn25-backup -u caddy --no-pager -n 100
