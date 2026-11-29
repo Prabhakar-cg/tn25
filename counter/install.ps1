@@ -201,7 +201,7 @@ Step 'Adding the "Tn25 Counter" desktop shortcut' {
     $link.Save()
 }
 
-function Get-CodeIntegrityBlocks([datetime]$Since) {
+function Get-CodeIntegrityBlock([datetime]$Since) {
     # Smart App Control / App Control (WDAC) blocks show up here, not in our own logs.
     # 3033/3077: a file failed the signing policy; the service process then never starts.
     try {
@@ -232,7 +232,7 @@ Step 'Checking health' {
         }
     }
     if (-not $ok) {
-        $blocks = @(Get-CodeIntegrityBlocks -Since $since)
+        $blocks = @(Get-CodeIntegrityBlock -Since $since)
         if ($blocks) {
             throw ("Windows blocked the counter's Python ($($blocks[0].TimeCreated)): Smart App Control " +
                 "or App Control policy. Run this script again in a few minutes; if it is blocked again, " +
