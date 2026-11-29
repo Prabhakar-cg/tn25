@@ -201,15 +201,45 @@ Step 'Adding the "Tn25 Counter" desktop shortcut' {
     $link.Save()
 }
 
+function Get-CodeIntegrityBlock([datetime]$Since) {
+    # Smart App Control / App Control (WDAC) blocks show up here, not in our own logs.
+    # 3033/3077: a file failed the signing policy; the service process then never starts.
+    try {
+        Get-WinEvent -FilterHashtable @{
+            LogName = 'Microsoft-Windows-CodeIntegrity/Operational'; Id = 3033, 3077; StartTime = $Since
+        } -ErrorAction Stop | Where-Object { $_.Message -like "*$(Split-Path -Leaf $InstallDir)*" }
+    } catch { @() }
+}
+
 Step 'Checking health' {
+    # The first start can take a few minutes: Windows scans every new Python file once.
+    $since = (Get-Date).AddMinutes(-10)
     $ok = $false
-    foreach ($i in 1..30) {
+    $retried = $false
+    $deadline = (Get-Date).AddMinutes(5)
+    while ((Get-Date) -lt $deadline) {
         try {
             $health = Invoke-RestMethod -Uri "$($Url)healthz" -TimeoutSec 2
             if ($health.mode -eq 'counter') { $ok = $true; break }
         } catch { Start-Sleep -Seconds 2 }
+        # A blocked first launch leaves the service Stopped; the next try is often allowed
+        # once Windows has looked the file up, so start it once more.
+        if (-not $retried -and (Get-Service -Name $ServiceId).Status -eq 'Stopped') {
+            $retried = $true
+            Write-Host '    service stopped; starting it once more'
+            Start-Sleep -Seconds 10
+            & $ServiceExe start | Out-Null
+        }
     }
-    if (-not $ok) { throw "The counter did not respond at $Url. Logs: $DataDir\logs" }
+    if (-not $ok) {
+        $blocks = @(Get-CodeIntegrityBlock -Since $since)
+        if ($blocks) {
+            throw ("Windows blocked the counter's Python ($($blocks[0].TimeCreated)): Smart App Control " +
+                "or App Control policy. Run this script again in a few minutes; if it is blocked again, " +
+                "see Event Viewer > Microsoft > Windows > CodeIntegrity > Operational.")
+        }
+        throw "The counter did not respond at $Url. Logs: $DataDir\logs"
+    }
     Write-Host "Tn25 counter is running at $Url"
 }
 

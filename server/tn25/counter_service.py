@@ -1,8 +1,8 @@
 """Entry point for the Windows counter service.
 
 WinSW runs ``python -m tn25.counter_service``. It applies pending migrations to the local
-SQLite database, then serves Django with Waitress on localhost only (Principle I: no network
-dependency for billing).
+SQLite database and collects static files (served by WhiteNoise), then serves Django with
+Waitress on localhost only (Principle I: no network dependency for billing).
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ def main() -> None:
 
     django.setup()
     call_command("migrate", interactive=False, verbosity=0)
+    call_command("collectstatic", interactive=False, verbosity=0)
 
     from waitress import serve
 

@@ -11,11 +11,14 @@ def test_main_migrates_then_serves_on_localhost(monkeypatch):
     monkeypatch.delenv("TN25_COUNTER_HOST", raising=False)
     monkeypatch.setenv("TN25_COUNTER_PORT", "9999")
     with (
-        mock.patch("django.core.management.call_command") as migrate,
+        mock.patch("django.core.management.call_command") as call_command,
         mock.patch("waitress.serve") as serve,
     ):
         counter_service.main()
-    migrate.assert_called_once_with("migrate", interactive=False, verbosity=0)
+    assert call_command.call_args_list == [
+        mock.call("migrate", interactive=False, verbosity=0),
+        mock.call("collectstatic", interactive=False, verbosity=0),
+    ]
     _, kwargs = serve.call_args
     assert kwargs["host"] == "127.0.0.1"
     assert kwargs["port"] == 9999

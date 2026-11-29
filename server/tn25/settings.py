@@ -57,6 +57,10 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+if IS_COUNTER:
+    # No web server in front of the counter, so WhiteNoise serves the admin's CSS and JS from
+    # STATIC_ROOT (filled by collectstatic at service start). The server uses Caddy instead.
+    MIDDLEWARE.insert(1, "whitenoise.middleware.WhiteNoiseMiddleware")
 
 ROOT_URLCONF = "tn25.urls"
 WSGI_APPLICATION = "tn25.wsgi.application"

@@ -21,6 +21,7 @@ server = [
 # Counter mode: Waitress serves Django on the Windows counter PC.
 counter = [
     "waitress>=3.0,<4",
+    "whitenoise>=6.8,<7",
 ]
 
 [dependency-groups]
