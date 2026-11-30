@@ -1,0 +1,38 @@
+import pytest
+from django.core.management import call_command
+from django.core.management.base import CommandError
+
+from tn25.business import gstin
+from tn25.business.models import Business, Staff
+from tn25.menu.models import MenuItem, Variant
+from tn25.seating.models import Table
+
+pytestmark = pytest.mark.django_db
+
+
+def test_demo_hotel_is_created_for_a_new_login():
+    call_command("load_demo_hotel", "--email", "Demo@Example.com", "--password", "a-long-password")
+    business = Business.objects.get()
+    assert business.owner is not None
+    assert business.owner.email == "demo@example.com"
+    assert gstin.is_valid(business.gstin)
+    assert MenuItem.objects.filter(business=business).count() >= 35
+    assert Variant.objects.filter(business=business, item__name="Chicken Biryani").count() == 2
+    assert Table.objects.filter(business=business).count() == 8
+    cashier = Staff.objects.get(business=business, name="Priya")
+    assert cashier.check_pin("1111")
+    assert Staff.objects.get(business=business, role="owner").check_pin("1234")
+    codes = [c for c in MenuItem.objects.values_list("code", flat=True) if c]
+    codes += list(Variant.objects.values_list("code", flat=True))
+    assert len(codes) == len(set(codes))
+
+
+def test_demo_hotel_never_touches_an_existing_business(business):
+    with pytest.raises(CommandError, match="already has a business"):
+        call_command("load_demo_hotel", "--email", business.owner.email)
+    assert Business.objects.count() == 1
+
+
+def test_new_login_needs_a_password():
+    with pytest.raises(CommandError, match="password"):
+        call_command("load_demo_hotel", "--email", "new@example.com")

@@ -1,0 +1,31 @@
+{% extends "owner/base.html" %}{% load i18n tn25 %}
+{% block title %}{% translate "Menu" %}{% endblock %}
+{% block content %}
+<h1>{% translate "Menu" %}</h1>
+<p><a class="button" href="{% url 'owner-item-add' %}">{% translate "Add item" %}</a></p>
+{% for category in categories %}
+<div class="panel">
+  <h2>{{ category.name }} {% if category.hidden %}<span class="muted">({% translate "hidden" %})</span>{% endif %}
+    <a href="{% url 'owner-category' category.pk %}" class="muted">{% translate "edit" %}</a>
+    {% include "owner/_hide_button.html" with kind="category" obj=category %}</h2>
+  <table class="list">
+    <tr><th>{% translate "Code" %}</th><th>{% translate "Item" %}</th><th class="num">{% translate "Price" %}</th><th class="num">{% translate "GST" %}</th><th></th></tr>
+    {% for item in category.items.all %}
+    <tr class="{% if item.hidden %}hidden-row{% endif %}">
+      <td>{{ item.code }}</td>
+      <td><a href="{% url 'owner-item' item.pk %}">{{ item.name }}</a>{% if item.hidden %} ({% translate "hidden" %}){% endif %}
+        {% for variant in item.variants.all %}<br><span class="muted">· {{ variant.name }}{% if variant.code %} [{{ variant.code }}]{% endif %} {{ variant.price|inr }}{% if variant.hidden %} ({% translate "hidden" %}){% endif %}</span>{% endfor %}</td>
+      <td class="num">{% if not item.variants.all %}{{ item.price|inr }}{% endif %}</td>
+      <td class="num">{{ item.gst_rate_bp|percent }}{% if item.price_includes_gst %} {% translate "incl." %}{% endif %}</td>
+      <td>{% include "owner/_hide_button.html" with kind="item" obj=item %}</td>
+    </tr>
+    {% empty %}<tr><td colspan="5" class="muted">{% translate "No items yet." %}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endfor %}
+<form method="post" class="panel">{% csrf_token %}
+  <h2>{% translate "Add category" %}</h2>
+  <div class="inline-row">{{ form.as_p }}<button type="submit">{% translate "Add" %}</button></div>
+</form>
+{% endblock %}

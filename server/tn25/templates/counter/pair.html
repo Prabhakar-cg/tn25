@@ -1,0 +1,26 @@
+{% extends "counter/base.html" %}{% load i18n %}
+{% block title %}{% translate "Pair this counter" %}{% endblock %}
+{% block counter_body %}
+<main>
+<h1>{% translate "Pair this counter" %}</h1>
+{% if not pending %}
+<form method="post" class="panel">{% csrf_token %}
+  <p>{% translate "On the owner pages, open Counters and press “Pair a PC as this counter”. Then type the server address shown there." %}</p>
+  {{ server_form.as_p }}
+  <button type="submit">{% translate "Next" %}</button>
+</form>
+{% else %}
+<form method="post" class="panel">{% csrf_token %}
+  <p><strong>{% translate "Server" %}</strong>: {{ pending.server_url }}</p>
+  {% if pending.fingerprint %}
+  <p><strong>{% translate "Fingerprint" %}</strong><br><span class="fingerprint">{{ pending.fingerprint }}</span></p>
+  <p class="notice warn">{% translate "Compare this with the fingerprint on the owner's pairing page. Continue only if every character matches." %}</p>
+  {{ code_form.fingerprint_ok.as_field_group }}
+  {% endif %}
+  {{ code_form.code.as_field_group }}
+  <button type="submit">{% translate "Pair" %}</button>
+  <button type="submit" name="restart" value="1" class="secondary" formnovalidate>{% translate "Start again" %}</button>
+</form>
+{% endif %}
+</main>
+{% endblock %}

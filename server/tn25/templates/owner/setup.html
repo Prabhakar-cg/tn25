@@ -1,0 +1,15 @@
+{% extends "owner/base.html" %}{% load i18n %}
+{% block title %}{% translate "Set up your business" %}{% endblock %}
+{% block content %}
+<h1>{% translate "Set up your business" %}</h1>
+<p class="muted">{% translate "You can change all of this later under Business." %}</p>
+<form method="post" class="panel">{% csrf_token %}
+  {{ form.as_p }}
+  <fieldset>
+    <legend>{% translate "Owner PIN" %}</legend>
+    <p class="muted">{% translate "You type this PIN at the counter to approve cancels, discounts and reprints." %}</p>
+    {{ pin_form.as_p }}
+  </fieldset>
+  <button type="submit">{% translate "Create business" %}</button>
+</form>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends "owner/base.html" %}{% load i18n %}
+{% block title %}{{ business.name }}{% endblock %}
+{% block content %}
+<h1>{{ business.name }}</h1>
+<div class="panel">
+  <h2>{% translate "Setup" %}</h2>
+  <table class="list">
+    <tr><td><a href="{% url 'owner-items' %}">{% translate "Menu categories" %}</a></td><td class="num">{{ counts.categories }}</td></tr>
+    <tr><td><a href="{% url 'owner-items' %}">{% translate "Menu items" %}</a></td><td class="num">{{ counts.items }}</td></tr>
+    <tr><td><a href="{% url 'owner-tables' %}">{% translate "Tables" %}</a></td><td class="num">{{ counts.tables }}</td></tr>
+    <tr><td><a href="{% url 'owner-staff' %}">{% translate "Cashiers" %}</a></td><td class="num">{{ counts.cashiers }}</td></tr>
+    <tr><td><a href="{% url 'owner-counters' %}">{% translate "Counters" %}</a></td><td class="num">{{ counts.counters }}</td></tr>
+  </table>
+</div>
+<p class="muted">{% translate "Today's sales appear here once the counter starts billing." %}</p>
+{% endblock %}

@@ -101,26 +101,34 @@ jobs:
         working-directory: server
         shell: bash
         run: uv run pytest -q
-      - name: Lint install.ps1 (PSScriptAnalyzer)
+      - name: Lint counter scripts (PSScriptAnalyzer)
         shell: pwsh
         run: |
           Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -RequiredVersion 1.23.0
-          $issues = Invoke-ScriptAnalyzer -Path counter/install.ps1 -Severity Error,Warning -ExcludeRule PSAvoidUsingWriteHost
+          $issues = 'counter/install.ps1', 'counter/update.ps1' | ForEach-Object {
+            Invoke-ScriptAnalyzer -Path $_ -Severity Error,Warning -ExcludeRule PSAvoidUsingWriteHost
+          }
           $issues | Format-Table -AutoSize
           if ($issues) { exit 1 }
       - name: install.ps1 dry run
         shell: pwsh
         run: ./counter/install.ps1 -DryRun
+      - name: update.ps1 dry run
+        shell: pwsh
+        run: ./counter/update.ps1 -DryRun -Branch develop
       - name: install.ps1 real install (runner is administrator)
         shell: pwsh
         run: ./counter/install.ps1
       - name: Service is running in counter mode
         shell: pwsh
         run: |
-          Get-Service Tn25Counter | Format-List Name, Status, StartType
+          Get-Service Tn25Counter, Tn25CounterWorker | Format-List Name, Status, StartType
           $h = Invoke-RestMethod http://127.0.0.1:8765/healthz
           $h | ConvertTo-Json
           if ($h.mode -ne 'counter') { exit 1 }
+          if ((Get-Service Tn25CounterWorker).Status -ne 'Running') { throw 'sync worker not running' }
+          $sids = (Get-Acl "$env:ProgramData\Tn25").Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }
+          if ($sids | Where-Object { $_ -notin 'S-1-5-18', 'S-1-5-32-544' }) { throw 'data folder is not locked down' }
       - name: install.ps1 again (update in place, repairs a loosened secret ACL)
         shell: pwsh
         run: |
@@ -167,6 +175,10 @@ jobs:
           done
           systemctl is-enabled tn25-backup.timer
           curl -fsS --insecure https://localhost/healthz
+      - name: Counters can fetch the server certificate for pairing
+        run: |
+          sudo grep -Fx 'TN25_SERVER_CA_FILE=/etc/tn25/server-ca.crt' /etc/tn25/tn25.env
+          curl -fsS --insecure https://localhost/api/sync/ca | python3 -c 'import json,sys; b=json.load(sys.stdin); assert "BEGIN CERTIFICATE" in b["pem"]; print(b["fingerprint"])'
       - name: Nightly backup works
         run: |
           sudo systemctl start tn25-backup.service

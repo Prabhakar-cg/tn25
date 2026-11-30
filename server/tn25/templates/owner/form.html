@@ -1,0 +1,9 @@
+{% extends "owner/base.html" %}{% load i18n %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+<form method="post" class="panel">{% csrf_token %}
+  {{ form.as_p }}
+  <button type="submit">{% translate "Save" %}</button>
+</form>
+{% endblock %}

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.db import connection
-from django.http import HttpRequest, JsonResponse
+from django.http import HttpRequest, HttpResponseRedirect, JsonResponse
 from django.views.decorators.http import require_GET
 
 import tn25
@@ -46,3 +46,8 @@ def healthz(request: HttpRequest) -> JsonResponse:
         },
         status=200 if healthy else 503,
     )
+
+
+def root(request: HttpRequest) -> HttpResponseRedirect:
+    """The counter's desktop shortcut opens ``/``; owners land on their pages."""
+    return HttpResponseRedirect("/counter/" if settings.IS_COUNTER else "/owner/")

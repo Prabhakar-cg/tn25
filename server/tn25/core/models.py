@@ -1,0 +1,70 @@
+"""Base models shared by every app (Constitution Principles I, III and V)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from django.conf import settings
+from django.db import models, transaction
+from django.utils import timezone
+
+from tn25.core.ids import uuid7
+
+
+class BusinessOwned(models.Model):
+    """A row that belongs to one business.
+
+    The primary key is a UUIDv7 made where the row is created, so counters can create rows
+    offline and the server accepts each exactly once. PostgreSQL row-level security on
+    ``business_id`` keeps businesses apart (see ``tn25.core.rls``).
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    business = models.ForeignKey(
+        "business.Business", on_delete=models.PROTECT, related_name="+", editable=False
+    )
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        abstract = True
+
+
+class Versioned(models.Model):
+    """Master data edited on the dashboard and pulled by counters.
+
+    Each save on the server takes the next number from the business's sync clock, so a counter
+    can ask for "everything changed after N". Rows are hidden, never deleted (FR-009).
+    """
+
+    hidden = models.BooleanField(default=False)
+    version = models.BigIntegerField(default=0, db_index=True, editable=False)
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        if settings.IS_COUNTER:
+            # Counters store the server's version as received and never change master data.
+            super().save(*args, **kwargs)
+            return
+        from tn25.sync.clock import next_version
+
+        with transaction.atomic():
+            self.version = next_version(self.version_business_id())
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = {*kwargs["update_fields"], "version", "updated_at"}
+            super().save(*args, **kwargs)
+
+    def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
+        raise TypeError(f"{type(self).__name__} rows are hidden, never deleted (FR-009)")
+
+    def version_business_id(self) -> Any:
+        return self.business_id  # type: ignore[attr-defined]
+
+
+class ServerOwned(Versioned, BusinessOwned):
+    """Business-owned master data synced to counters."""
+
+    class Meta:
+        abstract = True

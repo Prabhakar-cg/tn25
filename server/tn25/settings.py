@@ -9,7 +9,11 @@ Everything that differs between machines comes from environment variables (Princ
 from pathlib import Path
 from typing import Literal
 
+import django_stubs_ext
 import environ
+
+# Lets forms and querysets be written as ModelForm[Model] for type checking.
+django_stubs_ext.monkeypatch()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -45,7 +49,17 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "rest_framework",
     "drf_spectacular",
+    "django_htmx",
+    "allauth",
+    "allauth.account",
     "tn25.core",
+    "tn25.business",
+    "tn25.menu",
+    "tn25.seating",
+    "tn25.audit",
+    "tn25.sync",
+    "tn25.dashboard",
+    "tn25.counter",
 ]
 
 MIDDLEWARE = [
@@ -56,6 +70,10 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "django_htmx.middleware.HtmxMiddleware",
+    "allauth.account.middleware.AccountMiddleware",
+    # After authentication: limits every database query to the owner's business (Principle V).
+    "tn25.core.rls.BusinessScopeMiddleware",
 ]
 if IS_COUNTER:
     # No web server in front of the counter, so WhiteNoise serves the admin's CSS and JS from
@@ -68,13 +86,14 @@ WSGI_APPLICATION = "tn25.wsgi.application"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        "DIRS": [BASE_DIR / "tn25" / "templates"],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "tn25.core.context.site",
             ],
         },
     },
@@ -89,7 +108,13 @@ if IS_COUNTER:
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": DATA_DIR / "counter.sqlite3",
-            "OPTIONS": {"init_command": "PRAGMA journal_mode=WAL;"},
+            # Two processes share this file (web screen and sync worker): wait for each other's
+            # writes instead of failing, and take the write lock at the start of a transaction.
+            "OPTIONS": {
+                "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;",
+                "timeout": 20,
+                "transaction_mode": "IMMEDIATE",
+            },
         }
     }
 else:
@@ -98,6 +123,23 @@ else:
     }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+AUTHENTICATION_BACKENDS = [
+    "django.contrib.auth.backends.ModelBackend",
+    "allauth.account.auth_backends.AuthenticationBackend",
+]
+
+# Owner login (FR-034): email and password, rate limited by allauth. No email is sent in
+# phase 1, so verification is off. New owners sign up only when TN25_ALLOW_SIGNUP is true;
+# otherwise Prabha creates them (manage.py createsuperuser or the back office).
+ACCOUNT_LOGIN_METHODS = {"email"}
+ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
+ACCOUNT_EMAIL_VERIFICATION = "none"
+ACCOUNT_ADAPTER = "tn25.dashboard.adapter.OwnerAccountAdapter"
+TN25_ALLOW_SIGNUP = env.bool("TN25_ALLOW_SIGNUP", default=False)
+LOGIN_REDIRECT_URL = "/owner/"
+LOGIN_URL = "/accounts/login/"
+ACCOUNT_LOGOUT_REDIRECT_URL = "/accounts/login/"
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -112,12 +154,16 @@ TIME_ZONE = "Asia/Kolkata"
 USE_I18N = True
 USE_TZ = True
 
+LOCALE_PATHS = [BASE_DIR / "tn25" / "locale"]
+
 STATIC_URL = "static/"
+STATICFILES_DIRS = [BASE_DIR / "tn25" / "static"]
 STATIC_ROOT = Path(env.str("TN25_STATIC_ROOT", default=str(DATA_DIR / "static")))
 
 REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_THROTTLE_RATES": {"pairing": "10/min"},
 }
 SPECTACULAR_SETTINGS = {
     "TITLE": "Tn25 API",
@@ -131,6 +177,10 @@ CELERY_BROKER_URL = None if IS_COUNTER else env.str("REDIS_URL", default="redis:
 CELERY_RESULT_BACKEND = None
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_TASK_ALWAYS_EAGER = env.bool("CELERY_TASK_ALWAYS_EAGER", default=False)
+
+# Server mode: the Caddy root certificate that counters pin when they pair (plan decision 3).
+# setup.sh copies it here. Empty when the server uses a public certificate (cloud).
+TN25_SERVER_CA_FILE = env.str("TN25_SERVER_CA_FILE", default="")
 
 # Behind Caddy on the server.
 if not IS_COUNTER and not DEBUG:

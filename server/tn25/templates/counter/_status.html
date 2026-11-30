@@ -1,0 +1,13 @@
+{% load i18n %}<div class="statusbar" id="status">
+  {% if config.offline_since %}
+    <span><span class="dot off"></span>{% blocktranslate with since=config.offline_since|date:"H:i" %}Offline since {{ since }}. Billing still works.{% endblocktranslate %}</span>
+  {% else %}
+    <span><span class="dot"></span>{% translate "Online" %}</span>
+  {% endif %}
+  <span>{% translate "Last sync" %}: {{ config.last_sync_at|date:"j M, H:i"|default:"-" }}</span>
+  <span>{% translate "Waiting to send" %}: 0</span>
+  {% if config.clock_state == "warn" %}<span class="notice warn">{% blocktranslate with minutes=config.clock_warn_minutes %}This PC's clock is more than {{ minutes }} minutes off. Please correct it.{% endblocktranslate %}</span>{% endif %}
+  {% if config.clock_state == "block" %}<span class="notice bad">{% blocktranslate with minutes=config.clock_block_minutes %}This PC's clock is more than {{ minutes }} minutes off. Billing is stopped until it is corrected.{% endblocktranslate %}</span>{% endif %}
+  {% if config.last_error %}<span class="muted" title="{{ config.last_error }}">{% translate "Last sync failed" %}</span>{% endif %}
+  <button class="secondary" hx-post="{% url 'counter-sync-now' %}" hx-target="#status" hx-swap="outerHTML">{% if config.sync_requested %}{% translate "Syncing…" %}{% else %}{% translate "Sync now" %}{% endif %}</button>
+</div>
