@@ -239,8 +239,9 @@ Step 'Installing counter dependencies' {
     $importOk = $LASTEXITCODE -eq 0
     Remove-Item Env:PYTHONPATH
     if (-not $importOk) { throw 'The counter packages could not be loaded with the signed Python' }
-    $unsigned = Get-ChildItem -LiteralPath $SitePackages -Recurse -Include *.pyd, *.dll -ErrorAction SilentlyContinue |
-        Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -ne 'Valid' }
+    # Only a note for whoever reads the log: Windows may still allow these by reputation.
+    $unsigned = Get-ChildItem -LiteralPath $SitePackages -Recurse -File -Include *.pyd, *.dll -ErrorAction SilentlyContinue |
+        Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName -ErrorAction SilentlyContinue).Status -ne 'Valid' }
     foreach ($file in $unsigned) { Write-Host "    note: unsigned native module $($file.FullName)" }
 }
 
