@@ -87,7 +87,10 @@ reconnecting.
   local CA for pairing (checked on the arm64 CI job); `update.sh` itself is tried on the Pi
 - [x] T131 [P] `counter/update.ps1 -Branch <branch>`: back up SQLite, fetch and check out,
   re-run `install.ps1`, print `/healthz`; PSScriptAnalyzer clean; `-DryRun` in CI
-- [ ] T132 Try M1 with Prabha on the Pi and laptop (see Done when); fix what comes up
+- [x] T132 Try M1 with Prabha on the Pi and laptop (see Done when); fix what comes up. Done
+  2026-11-30: pairing, pull sync and the menu worked. Fixes from the trial: the counter runs on
+  python.org's signed Python (Smart App Control blocked uv's unsigned build), uv uses the
+  Windows certificate store (Norton inspects HTTPS), and empty categories say so
 - [ ] T133 Open the M1 pull request into `develop` after Prabha's OK
 
 ---
