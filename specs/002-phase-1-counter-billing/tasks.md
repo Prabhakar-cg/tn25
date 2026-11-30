@@ -91,20 +91,115 @@ reconnecting.
   2026-11-30: pairing, pull sync and the menu worked. Fixes from the trial: the counter runs on
   python.org's signed Python (Smart App Control blocked uv's unsigned build), uv uses the
   Windows certificate store (Norton inspects HTTPS), and empty categories say so
-- [ ] T133 Open the M1 pull request into `develop` after Prabha's OK
+- [x] T133 Open the M1 pull request into `develop` after Prabha's OK (PR #8, merged 2026-11-30)
 
 ---
 
 ## M2 — First bills (US3, US2 push)
 
-Tasks written when M1 is merged. Carried over from the PR #8 review (deferred by Prabha):
+**Goal**: a cashier logs in with a PIN, opens a shift, and issues General and Parcel bills paid
+in cash, with the network unplugged. Bills print on the laptop and reach the Pi exactly once
+when the network returns.
 
-- [ ] T200 Detect a local clock change while offline (store a monotonic reading with each drift measurement) so the clock status and billing block do not wait for the next pull.
-- [ ] T201 Item codes unique per business across items and variants at the database level, or a per-business lock held from the code check to the save.
-- [ ] T202 One pull at a time on a counter (lock), saving only the fields each pull owns and never clearing a "Sync now" request made during a pull.
-- [ ] T203 Pairing throttle shared across gunicorn workers (Redis cache) and per client behind Caddy (`NUM_PROXIES`).
-- [ ] T204 System check that warns when the server's database role is a superuser or has BYPASSRLS.
-- [ ] T205 Decide whether counter timings stay as database settings or also read environment defaults; record it in plan.md.
+**Done when**: on the laptop, with Wi-Fi off, a cashier opens a shift and issues 10 General and
+Parcel bills (one with a packing charge, one with change given); each prints; numbers run
+`A/26-27/000001` upwards with no gaps; Wi-Fi back on, all 10 appear on the owner pages within
+2 minutes, once each; the speed test passes on the laptop.
+
+**Not in M2** (later milestones): kitchen tickets and daily tokens (M3), shift close with note
+count, owner PIN actions, cancel, discount, reprint and cash out (M4), ESC/POS printers (M5),
+dashboard totals (M6).
+
+### Foundations
+
+- [x] T210 [P] `tn25/billing/calc.py`: pure functions for a bill: per-line GST (inclusive and
+  exclusive prices), variants, quantity, packing charge line on Parcel bills taxed at the item
+  rate, composition scheme (no GST), CGST/SGST split, totals in paise with no rounding.
+  Property tests (Hypothesis): totals equal the sum of lines, CGST + SGST equals line GST,
+  inclusive prices never change the amount the guest pays
+- [ ] T211 [P] `billing` app models (counter-owned, UUIDv7, `business_id`, device
+  `created_at`): Shift (opened by, opening cash, status), Order and OrderLine (frozen name,
+  variant, price, GST rate, packing charge at the time of adding), Bill and BillLine (frozen
+  copies, number, type, cashier, shift, totals), Payment (cash received, change), NumberSeries
+  (counter, kind, financial year, last number). Bills have no update or delete path: model and
+  database guards, with tests
+- [ ] T212 Bill issue service: one SQLite `BEGIN IMMEDIATE` transaction takes the next number,
+  writes Bill, lines, Payment and the outbox entries, so a bill is either whole with its number
+  or absent. Financial year change on 1 April starts a new series. Tests: concurrent issue,
+  1 April midnight, clock moved backwards
+- [ ] T213 Power-cut test (SC-006): a subprocess issues bills in a loop and is killed at random
+  points 100 times; afterwards numbers have no gaps or repeats and every bill is complete
+
+### Cashier screen (US3)
+
+- [ ] T220 [US3] Cashier PIN login at the counter, offline, against synced PIN hashes; 5 wrong
+  tries lock PIN entry for 5 minutes; idle lock after the business's minutes (default 5);
+  unlock with any cashier's PIN switches the user. Audited. Tests
+- [ ] T221 [US3] Open shift: billing blocked until a shift is open with an opening cash amount;
+  one open shift per counter; the shift belongs to the business day it opened in. Tests
+- [ ] T222 [US3] Billing screen (HTMX): General or Parcel; category tabs and item buttons (one
+  per variant); always-focused code box with `*n` quantity; search by short name or name;
+  tap adds 1 or increases quantity; remove or change quantity before issue without a PIN;
+  sold-out and hidden items greyed and refused; kitchen note per line. Keyboard: F-keys for
+  General, Parcel, Pay and Clear
+- [ ] T223 [US3] Sold-out switch at the counter: "sold out today" (resets at the next business
+  day) and "off until switched back"; works offline, audited, pushed to the server; the
+  server shows it on the owner menu page
+- [ ] T224 [US3] Pay cash: optional amount received shows change; confirm issues the bill
+  (T212), then queues the print; the screen is ready for the next bill without waiting for the
+  printer
+- [ ] T225 [US3] Bill print (page mode for M2): bill layout per FR-032 (business, GSTIN, FSSAI,
+  number, date, type, cashier, lines, taxable value, CGST/SGST by rate, total, footer; PARCEL
+  marked; packing charge line), 80 mm and 58 mm widths, long names wrapped. Decided
+  2026-11-30: in M2 the bill prints from the counter window to the Windows default printer
+  (browser print), after the bill is saved; the screen is free for the next bill straight
+  away. Background printing by the worker comes with ESC/POS in M5
+- [ ] T226 [US3] Recent bills list for the current shift on the counter (number, time, type,
+  total, print status) with Print again for the current shift only (earlier shifts need the
+  owner PIN, M4)
+
+### Push sync (US2)
+
+- [ ] T230 [US2] Counter outbox: OutboxEntry written in the same transaction as each
+  counter-owned row (bills, lines, payments, shifts, sold-out switches, audit events); status
+  bar shows items waiting
+- [ ] T231 [US2] `POST /api/sync/push`: batches of up to 100, each entry accepted or duplicate
+  by UUID, validated against the device's business and counter, stored with `received_at`;
+  revoked tokens refused except for entries created before the revoke time (spec US2
+  scenario 6); RLS keeps businesses apart. API tests: same batch twice, out-of-order entries,
+  wrong business, after revoke
+- [ ] T232 [US2] Worker push loop: a few seconds after each bill, batches of 100, entries
+  removed only after the server confirms, back-off capped at 5 minutes; tests with a fake
+  server that fails, times out and answers twice
+- [ ] T233 [US2] Safety copy every 15 minutes while unsent records exist, and the nightly
+  SQLite backup keeping the last 7 (FR-041), both by the worker into `C:\ProgramData\Tn25\backups`
+- [ ] T234 [US2] Owner pages: a simple Bills list (date, number, type, total, cashier, received
+  time) and bill detail, so pushed bills can be checked on the Pi. Totals and exports stay in M6
+
+### Speed and trying it
+
+- [ ] T240 Speed test `tests/perf/`: seed 100,000 bills and 500 items; time add item, change
+  quantity and issue through the test client; fail above 200 ms. Runs in CI on Windows and on
+  the laptop (SC-001)
+- [ ] T241 Demo hotel loader: add a cashier with a known PIN and parcel packing charges on a
+  few items
+- [ ] T242 Try M2 with Prabha on the Pi and laptop (see Done when); fix what comes up
+- [ ] T243 Open the M2 pull request into `develop` after Prabha's OK
+
+### Carried over from the PR #8 review (deferred by Prabha)
+
+- [ ] T200 Detect a local clock change while offline (store a monotonic reading with each drift
+  measurement) so the clock status and billing block do not wait for the next pull.
+- [ ] T201 Item codes unique per business across items and variants at the database level, or
+  a per-business lock held from the code check to the save.
+- [ ] T202 One pull at a time on a counter (lock), saving only the fields each pull owns and
+  never clearing a "Sync now" request made during a pull.
+- [ ] T203 Pairing throttle shared across gunicorn workers (Redis cache) and per client behind
+  Caddy (`NUM_PROXIES`).
+- [ ] T204 System check that warns when the server's database role is a superuser or has
+  BYPASSRLS.
+- [ ] T205 Decide whether counter timings stay as database settings or also read environment
+  defaults; record it in plan.md.
 - [ ] T206 Translate the `load_demo_hotel` messages if it becomes owner-facing.
 
 ## M3 — Tables and kitchen (US4)
