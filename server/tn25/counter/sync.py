@@ -6,8 +6,10 @@ import uuid
 from datetime import datetime
 from typing import Any, Protocol
 
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
+from django.utils.translation import gettext as _
 
 from tn25.counter.client import ServerClient, SyncError
 from tn25.counter.models import CounterConfig
@@ -32,17 +34,25 @@ def complete_pairing(server_url: str, ca_pem: str, ca_fingerprint: str, code: st
     """Send the pairing code over a link verified with the pinned CA and store the token."""
     client = ServerClient(server_url, ca_pem)
     result = client.pair(code)
+    try:
+        token = str(result["token"])
+        business_id = uuid.UUID(result["business_id"])
+        counter_id = uuid.UUID(result["counter_id"])
+        server_time = str(result["server_time"])
+        datetime.fromisoformat(server_time)
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise SyncError(_("The server sent data the counter does not understand.")) from exc
     config = CounterConfig.load()
     config.server_url = server_url.rstrip("/")
     config.ca_pem = ca_pem
     config.ca_fingerprint = ca_fingerprint
-    config.device_token = result["token"]
-    config.business_id = uuid.UUID(result["business_id"])
-    config.counter_id = uuid.UUID(result["counter_id"])
+    config.device_token = token
+    config.business_id = business_id
+    config.counter_id = counter_id
     config.paired_at = timezone.now()
     config.cursor = 0
     config.first_pull_done = False
-    config.clock_drift_seconds = _drift_seconds(result["server_time"], timezone.now())
+    config.clock_drift_seconds = _drift_seconds(server_time, timezone.now())
     config.save()
     return config
 
@@ -66,22 +76,31 @@ def pull(config: CounterConfig | None = None, client: Puller | None = None) -> i
     try:
         with transaction.atomic():
             cursor = config.cursor
-            for _ in range(MAX_PAGES_PER_RUN):
+            for _page_number in range(MAX_PAGES_PER_RUN):
                 page = client.pull(cursor)
-                for record in page["records"]:
-                    apply_record(record)
-                applied += len(page["records"])
-                cursor = int(page["cursor"])
-                server_time = page["server_time"]
-                if not page["more"]:
+                try:
+                    for record in page["records"]:
+                        apply_record(record)
+                    applied += len(page["records"])
+                    cursor = int(page["cursor"])
+                    server_time = str(page["server_time"])
+                    more = bool(page["more"])
+                except (KeyError, TypeError, ValueError, LookupError, ValidationError) as exc:
+                    raise SyncError(
+                        _("The server sent data the counter does not understand.")
+                    ) from exc
+                if not more:
                     finished = True
                     break
             config.cursor = cursor
     except SyncError as exc:
+        # Save only the failure fields, so a concurrent successful pull is not overwritten.
         config.last_error = str(exc)
         if config.offline_since is None:
             config.offline_since = now
-        config.save()
+        config.save(
+            update_fields=["last_attempt_at", "sync_requested", "last_error", "offline_since"]
+        )
         raise
     config.clock_drift_seconds = _drift_seconds(server_time, timezone.now())
     config.first_pull_done = config.first_pull_done or finished

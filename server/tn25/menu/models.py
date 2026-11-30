@@ -19,7 +19,7 @@ class Category(ServerOwned):
 
     class Meta:
         ordering = ["position", "name"]
-        verbose_name_plural = "categories"
+        verbose_name_plural = _("categories")
 
     def __str__(self) -> str:
         return self.name
@@ -32,7 +32,9 @@ class MenuItem(ServerOwned):
     price and packing charge; the item's own price is then not used.
     """
 
-    category = models.ForeignKey(Category, on_delete=models.PROTECT, related_name="items")
+    category = models.ForeignKey(
+        Category, on_delete=models.PROTECT, related_name="items", verbose_name=_("category")
+    )
     name = models.CharField(_("item name"), max_length=80)
     short_name = models.CharField(
         _("short name for bills"),
@@ -73,7 +75,9 @@ class MenuItem(ServerOwned):
 class Variant(ServerOwned):
     """A size or portion of an item, for example Half or Full. Shares the item's GST rate."""
 
-    item = models.ForeignKey(MenuItem, on_delete=models.PROTECT, related_name="variants")
+    item = models.ForeignKey(
+        MenuItem, on_delete=models.PROTECT, related_name="variants", verbose_name=_("menu item")
+    )
     name = models.CharField(_("variant"), max_length=32, help_text=_("For example Half or Full"))
     code = models.CharField(_("item code"), max_length=8, blank=True)
     price = models.BigIntegerField(_("price (paise)"), validators=[MinValueValidator(0)])

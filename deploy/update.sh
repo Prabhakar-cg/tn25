@@ -30,12 +30,16 @@ if [[ -n "$(as_owner_git status --porcelain --untracked-files=no)" ]]; then
   die "the clone has local changes; commit or undo them first (git status)"
 fi
 
-if [[ -f "$ENV_FILE" ]] && systemctl is-active --quiet postgresql; then
+if [[ -f "$ENV_FILE" ]]; then
+  # An installed server always gets a backup first; if that is not possible, stop here.
   log "Backing up the database before the update"
+  systemctl is-active --quiet postgresql || systemctl start postgresql \
+    || die "PostgreSQL is not running and would not start; not updating without a backup"
   backup_dir="$(sed -n 's/^TN25_BACKUP_DIR=//p' "$ENV_FILE")"
-  sudo -u postgres env TN25_BACKUP_DIR="${backup_dir:-/var/backups/tn25}" /usr/local/sbin/tn25-backup
+  sudo -u postgres env TN25_BACKUP_DIR="${backup_dir:-/var/backups/tn25}" /usr/local/sbin/tn25-backup \
+    || die "the backup failed; not updating"
 else
-  echo "No installed server found yet; skipping the backup."
+  echo "No installed server found yet (no $ENV_FILE); skipping the backup."
 fi
 
 log "Fetching $branch"

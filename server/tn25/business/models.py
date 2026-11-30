@@ -15,6 +15,11 @@ from tn25.core.ids import uuid7
 from tn25.core.models import ServerOwned, Versioned
 
 
+def default_bill_footer() -> str:
+    """The footer a new business starts with, in the language in use when it is created."""
+    return str(_("Thank you! Visit again."))
+
+
 class Business(Versioned):
     """A hotel or shop. Every other business row belongs to one of these."""
 
@@ -41,7 +46,7 @@ class Business(Versioned):
         _("GST scheme"), max_length=12, choices=GstScheme, default=GstScheme.REGULAR
     )
     bill_header = models.TextField(_("bill header"), blank=True)
-    bill_footer = models.TextField(_("bill footer"), blank=True, default="Thank you! Visit again.")
+    bill_footer = models.TextField(_("bill footer"), blank=True, default=default_bill_footer)
     day_cutoff = models.TimeField(_("business day ends at"), default=time(4, 0))
     tokens_enabled = models.BooleanField(
         _("token numbers on General and Parcel bills"), default=False
@@ -55,7 +60,15 @@ class Business(Versioned):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        verbose_name_plural = "businesses"
+        verbose_name_plural = _("businesses")
+        constraints = [
+            # One business per owner login; the owner pages assume it (US1).
+            models.UniqueConstraint(
+                fields=["owner"],
+                condition=models.Q(owner__isnull=False),
+                name="business_one_per_owner",
+            )
+        ]
 
     def __str__(self) -> str:
         return self.name

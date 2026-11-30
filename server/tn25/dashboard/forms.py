@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Any
 
 from django import forms
+from django.db import models
 from django.utils.translation import gettext_lazy as _
 
 from tn25.business import gstin
@@ -153,8 +154,9 @@ class MenuItemForm(_CodeCheck, forms.ModelForm[MenuItem]):
     def __init__(self, *args: Any, business: Business, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.business = business
+        # Hidden categories are not offered, except the one this item is already in.
         self.fields["category"].queryset = Category.objects.filter(  # type: ignore[attr-defined]
-            business=business, hidden=False
+            models.Q(hidden=False) | models.Q(pk=self.instance.category_id), business=business
         )
         item = self.instance
         self.initial.setdefault("price_rupees", paise_to_rupees(item.price))
@@ -206,6 +208,22 @@ VariantFormSet = forms.inlineformset_factory(
 )
 
 
+def check_codes_in_one_submission(form: MenuItemForm, formset: Any) -> bool:
+    """The item and its variants are checked against saved rows one by one; also refuse the
+    same code twice in one submission. Returns True when all codes are distinct."""
+    seen: set[str] = set()
+    distinct = True
+    for each in [form, *formset.forms]:
+        code = (getattr(each, "cleaned_data", None) or {}).get("code", "")
+        if not code:
+            continue
+        if code in seen:
+            each.add_error("code", _("Another item already uses this code."))
+            distinct = False
+        seen.add(code)
+    return distinct
+
+
 class AreaForm(forms.ModelForm[Area]):
     class Meta:
         model = Area
@@ -220,7 +238,7 @@ class TableForm(forms.ModelForm[Table]):
     def __init__(self, *args: Any, business: Business, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.fields["area"].queryset = Area.objects.filter(  # type: ignore[attr-defined]
-            business=business, hidden=False
+            models.Q(hidden=False) | models.Q(pk=self.instance.area_id), business=business
         )
 
 

@@ -14,7 +14,7 @@ from typing import Any
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db import models, transaction
+from django.db import IntegrityError, models, transaction
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -72,16 +72,22 @@ def setup(request: HttpRequest) -> HttpResponse:
     form = forms.SetupForm(request.POST or None)
     pin_form = forms.PinFields(request.POST or None)
     if request.method == "POST" and form.is_valid() and pin_form.is_valid():
-        with rls.bypass(), transaction.atomic():
-            business = form.save(commit=False)
-            business.owner = request.user  # type: ignore[assignment]
-            business.save()
-            outlet = Outlet.objects.create(business=business, name=business.name)
-            Counter.objects.create(business=business, outlet=outlet, name=_("Counter 1"))
-            owner = Staff(business=business, name=form.cleaned_data["owner_name"], role="owner")
-            owner.set_pin(pin_form.cleaned_data["pin"])
-            owner.save()
-            audit.record(business.id, "business.created", business, user=request.user)
+        try:
+            with rls.bypass(), transaction.atomic():
+                business = form.save(commit=False)
+                business.owner = request.user  # type: ignore[assignment]
+                business.save()
+                outlet = Outlet.objects.create(business=business, name=business.name)
+                Counter.objects.create(business=business, outlet=outlet, name=_("Counter 1"))
+                owner = Staff(business=business, name=form.cleaned_data["owner_name"], role="owner")
+                owner.set_pin(pin_form.cleaned_data["pin"])
+                owner.save()
+                audit.record(business.id, "business.created", business, user=request.user)
+        except IntegrityError:
+            # A second tab or a double click already created this owner's business.
+            if not Business.objects.filter(owner=request.user.pk).exists():
+                raise
+            return redirect("owner-home")
         for warning in form.warnings:
             messages.warning(request, warning)
         messages.success(request, _("Your business is ready. Next, add your menu."))
@@ -178,7 +184,12 @@ def item_edit(request: HttpRequest, business: Business, pk: str | None = None) -
     formset = forms.VariantFormSet(
         data, instance=item, form_kwargs={"business": business}, prefix="variants"
     )
-    if request.method == "POST" and form.is_valid() and formset.is_valid():
+    if (
+        request.method == "POST"
+        and form.is_valid()
+        and formset.is_valid()
+        and forms.check_codes_in_one_submission(form, formset)
+    ):
         with transaction.atomic():
             item = form.save()
             for variant in formset.save(commit=False):
@@ -291,7 +302,9 @@ def staff_edit(request: HttpRequest, business: Business, pk: str | None = None) 
         return redirect("owner-staff")
     title = _("Edit %(name)s") % {"name": person.name} if pk else _("Add cashier")
     return render(
-        request, "owner/staff_form.html", {"form": form, "pin_form": pin_form, "title": title}
+        request,
+        "owner/staff_form.html",
+        {"form": form, "pin_form": pin_form, "title": title, "editing": bool(pk)},
     )
 
 

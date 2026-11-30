@@ -8,8 +8,9 @@ from pathlib import Path
 from typing import Any
 
 from django.conf import settings
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
+from django.utils.translation import gettext as _
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import exceptions, serializers, status
 from rest_framework.authentication import BaseAuthentication, get_authorization_header
@@ -54,7 +55,7 @@ class DeviceAuthentication(BaseAuthentication):
         if not parts or parts[0].lower() != self.keyword:
             return None
         if len(parts) != 2:
-            raise exceptions.AuthenticationFailed("Invalid device token header.")
+            raise exceptions.AuthenticationFailed(_("Invalid device token header."))
         with rls.bypass():
             token = (
                 DeviceToken.objects.select_related("counter")
@@ -62,7 +63,7 @@ class DeviceAuthentication(BaseAuthentication):
                 .first()
             )
             if token is None or not token.is_active:
-                raise exceptions.AuthenticationFailed("Unknown or revoked device.")
+                raise exceptions.AuthenticationFailed(_("Unknown or revoked device."))
             DeviceToken.objects.filter(pk=token.pk).update(last_seen_at=timezone.now())
         return (None, token)
 
@@ -93,7 +94,7 @@ class CaView(APIView):
     def get(self, request: Request) -> Response:
         pem = server_ca_pem()
         if pem is None:
-            return Response({"detail": "This server uses a public certificate."}, status=404)
+            return Response({"detail": _("This server uses a public certificate.")}, status=404)
         return Response({"pem": pem, "fingerprint": ca_fingerprint(pem)})
 
 
@@ -122,7 +123,7 @@ class PairView(APIView):
             )
             if pairing is None or not pairing.is_usable:
                 return Response(
-                    {"detail": "This pairing code is wrong, used or expired."},
+                    {"detail": _("This pairing code is wrong, used or expired.")},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             pairing.used_at = timezone.now()
@@ -163,24 +164,11 @@ class PullView(APIView):
             cursor = int(request.query_params.get("cursor", "0"))
             limit = min(int(request.query_params.get("limit", str(MAX_PAGE))), MAX_PAGE)
         except ValueError as exc:
-            raise exceptions.ValidationError({"cursor": "must be a number"}) from exc
+            raise exceptions.ValidationError({"cursor": _("must be a number")}) from exc
         if cursor < 0 or limit < 1:
-            raise exceptions.ValidationError({"cursor": "must not be negative"})
+            raise exceptions.ValidationError({"cursor": _("must not be negative")})
         token: DeviceToken = request.auth  # type: ignore[assignment]
-        business_id = token.business_id
-        with rls.business_scope(business_id):
-            rows: list[Any] = []
-            for model in pulled_models():
-                manager = model._default_manager
-                scope = (
-                    {"id": business_id}
-                    if model._meta.label == "business.Business"
-                    else {"business_id": business_id}
-                )
-                rows.extend(
-                    manager.filter(version__gt=cursor, **scope).order_by("version")[: limit + 1]
-                )
-        rows.sort(key=lambda row: row.version)
+        rows = changed_rows(token.business_id, cursor, limit)
         page, more = rows[:limit], len(rows) > limit
         records = [to_record(row) for row in page]
         return Response(
@@ -191,3 +179,31 @@ class PullView(APIView):
                 "server_time": timezone.now().isoformat(),
             }
         )
+
+
+def changed_rows(business_id: Any, cursor: int, limit: int) -> list[Any]:
+    """Up to ``limit + 1`` rows newer than ``cursor``, all read from one snapshot.
+
+    One snapshot for every model's query means an edit committed between two of them cannot
+    be skipped by a cursor that jumps past it. Versions also commit in order (the business's
+    clock row stays locked until commit), so nothing below the highest version seen is missing.
+    """
+    rows: list[Any] = []
+    outermost = not connection.in_atomic_block  # tests run inside a transaction already
+    with transaction.atomic():
+        if outermost and connection.vendor == "postgresql":
+            with connection.cursor() as db:
+                db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        with rls.business_scope(business_id):
+            for model in pulled_models():
+                manager = model._default_manager
+                scope = (
+                    {"id": business_id}
+                    if model._meta.label == "business.Business"
+                    else {"business_id": business_id}
+                )
+                rows.extend(
+                    manager.filter(version__gt=cursor, **scope).order_by("version")[: limit + 1]
+                )
+    rows.sort(key=lambda row: row.version)
+    return rows

@@ -1,7 +1,10 @@
 """Counter mode: pairing screen, pulling master data, worker and status (US2)."""
 
+import json
+import urllib.error
 import uuid
 from datetime import timedelta
+from email.message import Message
 from unittest import mock
 
 import pytest
@@ -249,6 +252,68 @@ def test_join():
 def test_unreadable_certificate_is_a_sync_error():
     with pytest.raises(SyncError, match="certificate"):
         ServerClient("https://raspian.local", PEM)
+
+
+def _answer(body: bytes) -> mock.MagicMock:
+    response = mock.MagicMock()
+    response.__enter__.return_value.read.return_value = body
+    return response
+
+
+def test_client_does_not_follow_redirects():
+    from tn25.counter import client as client_module
+
+    assert client_module._NoRedirect().redirect_request() is None  # type: ignore[func-returns-value]
+    moved = urllib.error.HTTPError("https://raspian.local", 302, "Found", Message(), None)
+    with (
+        mock.patch.object(client_module, "_open", side_effect=moved),
+        pytest.raises(SyncError, match="somewhere else") as raised,
+    ):
+        ServerClient("https://raspian.local", token="t").pull(0)
+    assert raised.value.status == 302
+
+
+@pytest.mark.parametrize("body", [b"[1, 2]", b"not json", b'"text"'])
+def test_client_rejects_answers_that_are_not_objects(body):
+    from tn25.counter import client as client_module
+
+    with (
+        mock.patch.object(client_module, "_open", return_value=_answer(body)),
+        pytest.raises(SyncError),
+    ):
+        ServerClient("https://raspian.local", token="t").pull(0)
+
+
+@pytest.mark.parametrize("pem", [None, 5, "hello"])
+def test_fetch_ca_rejects_something_that_is_not_a_certificate(pem):
+    from tn25.counter import client as client_module
+
+    body = json.dumps({"pem": pem}).encode()
+    with (
+        mock.patch.object(client_module, "_open", return_value=_answer(body)),
+        pytest.raises(SyncError, match="understand"),
+    ):
+        client_module.fetch_ca("https://raspian.local")
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        {"cursor": 1, "more": False, "server_time": "x"},
+        {"records": [{"model": "nope"}], "cursor": 1, "more": False, "server_time": "x"},
+        {"records": [], "cursor": "abc", "more": False, "server_time": "x"},
+    ],
+)
+def test_malformed_page_is_a_sync_error_and_changes_nothing(page, business):
+    replay = mock.Mock()
+    replay.pull.return_value = page
+    with counter_mode:
+        config = paired_config(business.pk)
+        with pytest.raises(SyncError, match="understand"):
+            counter_sync.pull(config, replay)
+    config.refresh_from_db()
+    assert config.cursor == 0 and not config.first_pull_done
+    assert "understand" in config.last_error
 
 
 def test_client_refuses_plain_http():

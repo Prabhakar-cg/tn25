@@ -1,4 +1,7 @@
+from unittest import mock
+
 import pytest
+from django.db import IntegrityError, transaction
 from django.test import override_settings
 
 from tn25.audit.models import AuditEvent
@@ -53,6 +56,33 @@ def test_first_login_goes_to_setup_and_creates_business(client, owner_user):
     assert owner.check_pin("4321")
     assert Counter.objects.filter(business=business, series="A").exists()
     assert client.get("/owner/setup/")["Location"] == "/owner/"
+
+
+SETUP_POST = {
+    "name": "Second Try",
+    "address": "Trichy",
+    "phone": "",
+    "gstin": "",
+    "fssai": "",
+    "gst_scheme": "regular",
+    "owner_name": "Murugan",
+    "pin": "4321",
+    "pin_again": "4321",
+}
+
+
+def test_one_business_per_owner(owner_user, business):
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Business.objects.create(owner=owner_user, name="Another", address="Salem")
+
+
+def test_setup_submitted_twice_keeps_the_first_business(client, owner_user, business):
+    # A second tab still showing the setup form: the request looks unset-up, the insert clashes.
+    client.force_login(owner_user)
+    with mock.patch("tn25.core.rls.owner_business_id", return_value=None):
+        response = client.post("/owner/setup/", SETUP_POST)
+    assert response["Location"] == "/owner/"
+    assert list(Business.objects.values_list("name", flat=True)) == ["Test Hotel"]
 
 
 def test_setup_rejects_bad_gstin_and_mismatched_pin(client, owner_user):
@@ -143,6 +173,40 @@ def test_item_code_must_be_unique(owner_client, business):
     assert b"already uses this code" in response.content
 
 
+def test_item_and_variant_cannot_share_a_code_in_one_save(owner_client, business):
+    category = Category.objects.create(business=business, name="Tiffin")
+    data = _item_post(
+        category,
+        **{
+            "code": "9",
+            "variants-TOTAL_FORMS": "2",
+            "variants-0-name": "Half",
+            "variants-0-code": "9",
+            "variants-0-price_rupees": "20",
+            "variants-0-position": "0",
+            "variants-1-name": "Full",
+            "variants-1-code": "10",
+            "variants-1-price_rupees": "30",
+            "variants-1-position": "1",
+        },
+    )
+    response = owner_client.post("/owner/menu/items/add/", data)
+    assert response.status_code == 200
+    assert b"already uses this code" in response.content
+    assert not MenuItem.objects.filter(name="Idli").exists()
+
+
+def test_item_in_a_hidden_category_can_still_be_edited(owner_client, business):
+    category = Category.objects.create(business=business, name="Old", hidden=True)
+    item = MenuItem.objects.create(business=business, category=category, name="Idli", price=3000)
+    response = owner_client.post(
+        f"/owner/menu/items/{item.pk}/", _item_post(category, price_rupees="35")
+    )
+    assert response.status_code == 302, response.content.decode()[:2000]
+    item.refresh_from_db()
+    assert item.price == 3500
+
+
 def test_price_change_is_audited(owner_client, business):
     category = Category.objects.create(business=business, name="Tiffin")
     item = MenuItem.objects.create(business=business, category=category, name="Idli", price=3000)
@@ -216,6 +280,7 @@ def test_add_cashier_and_change_pin(owner_client, business):
 
 def test_pairing_page_shows_code_and_fingerprint(owner_client, business, tmp_path):
     from tests.test_sync_api import PEM
+    from tn25.sync.api import ca_fingerprint
 
     ca = tmp_path / "root.crt"
     ca.write_text(PEM)
@@ -226,7 +291,7 @@ def test_pairing_page_shows_code_and_fingerprint(owner_client, business, tmp_pat
     pairing = Pairing.objects.get()
     assert pairing.counter == counter and pairing.is_usable
     assert b"code-big" in response.content
-    assert b"fingerprint" in response.content
+    assert ca_fingerprint(PEM).encode() in response.content
 
 
 def test_revoke_token(owner_client, business):

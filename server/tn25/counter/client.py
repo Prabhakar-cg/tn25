@@ -13,6 +13,8 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+from django.utils.translation import gettext as _
+
 TIMEOUT_SECONDS = 15
 
 
@@ -29,11 +31,25 @@ def _context(ca_pem: str) -> ssl.SSLContext:
         try:
             context = ssl.create_default_context(cadata=ca_pem)  # only the pinned authority
         except ssl.SSLError as exc:
-            raise SyncError("The server's certificate could not be read.") from exc
+            raise SyncError(_("The server's certificate could not be read.")) from exc
     else:
         context = ssl.create_default_context()
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     return context
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: it could carry the device token to plain HTTP or another host."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+def _open(request: urllib.request.Request, context: ssl.SSLContext) -> Any:
+    opener = urllib.request.build_opener(
+        _NoRedirect(), urllib.request.HTTPSHandler(context=context)
+    )
+    return opener.open(request, timeout=TIMEOUT_SECONDS)
 
 
 def _request(
@@ -43,7 +59,7 @@ def _request(
     token: str = "",
 ) -> dict[str, Any]:
     if not url.startswith("https://"):
-        raise SyncError("The server address must start with https://")
+        raise SyncError(_("The server address must start with https://"))
     headers = {"Accept": "application/json"}
     body = None
     if data is not None:
@@ -53,10 +69,14 @@ def _request(
         headers["Authorization"] = f"Device {token}"
     request = urllib.request.Request(url, data=body, headers=headers)  # noqa: S310 - https only
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS, context=context) as response:  # noqa: S310
-            payload: dict[str, Any] = json.loads(response.read().decode())
-            return payload
+        with _open(request, context) as response:
+            payload = json.loads(response.read().decode())
     except urllib.error.HTTPError as exc:
+        if 300 <= exc.code < 400:
+            raise SyncError(
+                _("The server sent the counter somewhere else; check the server address."),
+                status=exc.code,
+            ) from exc
         try:
             detail = json.loads(exc.read().decode()).get("detail", exc.reason)
         except (ValueError, AttributeError):
@@ -64,7 +84,10 @@ def _request(
         raise SyncError(str(detail), status=exc.code) from exc
     except (urllib.error.URLError, OSError, ValueError) as exc:
         reason = getattr(exc, "reason", exc)
-        raise SyncError(f"Could not reach the server: {reason}") from exc
+        raise SyncError(_("Could not reach the server: %(reason)s") % {"reason": reason}) from exc
+    if not isinstance(payload, dict):
+        raise SyncError(_("The server sent an answer the counter does not understand."))
+    return payload
 
 
 def join(base_url: str, path: str, params: dict[str, Any] | None = None) -> str:
@@ -82,11 +105,14 @@ def fetch_ca(base_url: str) -> dict[str, Any] | None:
     """
     unverified = ssl._create_unverified_context()  # noqa: S323 - see docstring
     try:
-        return _request(join(base_url, "api/sync/ca"), unverified)
+        ca = _request(join(base_url, "api/sync/ca"), unverified)
     except SyncError as exc:
         if exc.status == 404:
             return None
         raise
+    if not isinstance(ca.get("pem"), str) or "BEGIN CERTIFICATE" not in ca["pem"]:
+        raise SyncError(_("The server sent an answer the counter does not understand."))
+    return ca
 
 
 class ServerClient:

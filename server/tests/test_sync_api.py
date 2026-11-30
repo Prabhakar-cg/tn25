@@ -150,3 +150,16 @@ def test_pairing_is_rate_limited(client, business):
     codes = [pair(client, "WRON-GXXX").status_code for _ in range(11)]
     assert codes[:10] == [400] * 10
     assert codes[10] == 429
+
+
+@pytest.mark.django_db(transaction=True)
+def test_pull_outside_a_test_transaction_reads_one_snapshot(client, business, token):
+    # Not wrapped in the test's own transaction, so on PostgreSQL the pull runs its
+    # REPEATABLE READ READ ONLY snapshot exactly as in production.
+    category = Category.objects.create(business=business, name="Tiffin")
+    MenuItem.objects.create(business=business, category=category, name="Idli")
+    body = pull(client, token).json()
+    names = {r["fields"].get("name") for r in body["records"]}
+    assert {"Tiffin", "Idli"} <= names
+    versions = [r["version"] for r in body["records"]]
+    assert versions == sorted(versions)

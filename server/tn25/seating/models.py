@@ -20,7 +20,9 @@ class Area(ServerOwned):
 
 
 class Table(ServerOwned):
-    area = models.ForeignKey(Area, on_delete=models.PROTECT, related_name="tables")
+    area = models.ForeignKey(
+        Area, on_delete=models.PROTECT, related_name="tables", verbose_name=_("area")
+    )
     name = models.CharField(_("table"), max_length=20, help_text=_("For example T1"))
     position = models.PositiveIntegerField(_("display order"), default=0)
 

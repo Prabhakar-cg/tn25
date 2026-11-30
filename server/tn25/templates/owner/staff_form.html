@@ -6,7 +6,7 @@
   {{ form.as_p }}
   <fieldset>
     <legend>{% translate "PIN" %}</legend>
-    {% if form.instance.pk %}<p class="muted">{% translate "Leave empty to keep the current PIN." %}</p>{% endif %}
+    {% if editing %}<p class="muted">{% translate "Leave empty to keep the current PIN." %}</p>{% endif %}
     {{ pin_form.as_p }}
   </fieldset>
   <button type="submit">{% translate "Save" %}</button>

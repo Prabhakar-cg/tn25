@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from django.apps import apps
-from django.db import connection
+from django.db import connection, transaction
 from django.http import HttpRequest, HttpResponse
 
 POLICY = "tn25_business"
@@ -92,9 +92,11 @@ def install_policies(**kwargs: Any) -> None:
         f"current_setting('{BYPASS_SETTING}', true) = 'on' "
         f"OR {{column}}::text = current_setting('{BUSINESS_SETTING}', true)"
     )
-    with connection.cursor() as cursor:
-        for table, column in protected_tables():
-            check = condition.format(column=column)
+    for table, column in protected_tables():
+        check = condition.format(column=column)
+        # One transaction per table: never leave a table with security on and no policy
+        # (that would hide every row) if the drop commits and the create does not.
+        with transaction.atomic(), connection.cursor() as cursor:
             cursor.execute(f'ALTER TABLE "{table}" ENABLE ROW LEVEL SECURITY')
             cursor.execute(f'ALTER TABLE "{table}" FORCE ROW LEVEL SECURITY')
             cursor.execute(f'DROP POLICY IF EXISTS {POLICY} ON "{table}"')

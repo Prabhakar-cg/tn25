@@ -1,7 +1,7 @@
 """Row-level security keeps businesses apart (Principle V). PostgreSQL only."""
 
 import pytest
-from django.db import connection
+from django.db import connection, transaction
 
 from tn25.business.models import Business, Staff
 from tn25.core import rls
@@ -73,8 +73,15 @@ def test_nothing_visible_without_a_scope(two_businesses, as_plain_role):
 
 def test_cannot_write_into_another_business(two_businesses, as_plain_role):
     a, b = two_businesses
-    with rls.business_scope(a.id), pytest.raises(Exception, match="row-level security"):
-        Staff.objects.create(business=b, name="Intruder", pin_hash="x")
+    # bulk_create skips the model's save(), so only the database policy can refuse this row.
+    with (
+        rls.business_scope(a.id),
+        pytest.raises(Exception, match="row-level security"),
+        transaction.atomic(),
+    ):
+        Staff.objects.bulk_create([Staff(business=b, name="Intruder", pin_hash="x", version=1)])
+    with rls.bypass():
+        assert not Staff.objects.filter(name="Intruder").exists()
 
 
 def test_bypass_sees_everything(two_businesses, as_plain_role):

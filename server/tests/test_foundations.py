@@ -1,3 +1,4 @@
+import string
 import uuid
 from datetime import UTC, date, datetime, time
 
@@ -88,3 +89,29 @@ def test_pin_validation(pin):
 def test_make_pin_hash_rejects_bad_pin():
     with pytest.raises(ValueError):
         make_pin_hash("12")
+
+
+def _reference_check_character(first14: str) -> str:
+    """GSTN check digit written out independently: weights 1,2,1,2...; base-36 digit sum."""
+    digits = [int(char, 36) for char in first14]
+    total = 0
+    for position, value in enumerate(digits):
+        weighted = value * (1 if position % 2 == 0 else 2)
+        quotient, remainder = divmod(weighted, 36)
+        total += quotient + remainder
+    check = (36 - total % 36) % 36
+    return "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[check]
+
+
+@given(
+    state=st.integers(min_value=1, max_value=38),
+    pan_letters=st.text(alphabet=string.ascii_uppercase, min_size=6, max_size=6),
+    pan_digits=st.text(alphabet=string.digits, min_size=4, max_size=4),
+    entity=st.sampled_from("123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
+)
+def test_gstin_check_character_matches_reference(state, pan_letters, pan_digits, entity):
+    first14 = f"{state:02d}{pan_letters[:5]}{pan_digits}{pan_letters[5]}{entity}Z"
+    check = _reference_check_character(first14)
+    assert gstin.is_valid(first14 + check)
+    wrong = next(c for c in "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" if c != check)
+    assert not gstin.is_valid(first14 + wrong)

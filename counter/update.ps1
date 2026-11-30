@@ -69,6 +69,24 @@ if (& git -C $RepoDir status --porcelain --untracked-files=no) {
 
 Write-Host "Tn25 counter update: branch $Branch (data: $DataDir)"
 
+# Fetch before anything stops, so a network problem leaves the running counter untouched.
+Step "Fetching $Branch" {
+    Invoke-Git fetch --prune origin $Branch
+    & git -C $RepoDir rev-parse --verify --quiet "origin/$Branch" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Branch $Branch is not on GitHub." }
+}
+
+$running = @(Get-Service -Name 'Tn25Counter', 'Tn25CounterWorker' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Status -eq 'Running' } | ForEach-Object { $_.Name })
+
+function Restore-CounterService {
+    # Put back whatever was running before, so a failed update never leaves the counter down.
+    foreach ($id in 'Tn25Counter', 'Tn25CounterWorker') {
+        if ($id -in $running) { Start-Service -Name $id -ErrorAction SilentlyContinue }
+    }
+}
+
+try {
 Step 'Stopping the counter services' {
     # The worker depends on the cashier-screen service, so it stops first.
     foreach ($id in 'Tn25CounterWorker', 'Tn25Counter') {
@@ -98,17 +116,28 @@ Step 'Backing up the counter database' {
         }
 }
 
-Step "Fetching $Branch" {
+Step "Switching the code to $Branch" {
     $before = (& git -C $RepoDir rev-parse --short HEAD).Trim()
-    Invoke-Git fetch --prune origin $Branch
     if ($Branch -ne $current) {
-        & git -C $RepoDir checkout $Branch 2>$null
-        if ($LASTEXITCODE -ne 0) { Invoke-Git checkout -b $Branch --track "origin/$Branch" }
+        # git writes progress to stderr; on Windows PowerShell 5.1 that would stop the script
+        # under 'Stop', so let the exit code decide here.
+        $ErrorActionPreference = 'Continue'
+        & git -C $RepoDir checkout $Branch 2>&1 | Out-Null
+        $checkedOut = $LASTEXITCODE -eq 0
+        $ErrorActionPreference = 'Stop'
+        if (-not $checkedOut) { Invoke-Git checkout -b $Branch --track "origin/$Branch" }
     }
     & git -C $RepoDir merge --ff-only "origin/$Branch"
     if ($LASTEXITCODE -ne 0) { throw "Local $Branch has commits that are not on GitHub; not updating." }
     $after = (& git -C $RepoDir rev-parse --short HEAD).Trim()
     Write-Host "    code: $before -> $after ($Branch)"
+}
+} catch {
+    if (-not $DryRun) {
+        Write-Warning 'Update stopped before installing; starting the counter again as it was.'
+        Restore-CounterService
+    }
+    throw
 }
 
 $install = Join-Path $PSScriptRoot 'install.ps1'

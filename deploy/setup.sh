@@ -185,11 +185,11 @@ for _ in $(seq 1 30); do
     publish_ca
     log "Tn25 server is running at https://$first_host/"
     echo "Owner pages: https://$first_host/owner/"
-    manage="sudo -u $APP_USER bash -c 'set -a; . $ENV_FILE; set +a; cd $APP_DIR && .venv/bin/python manage.py"
+    manage="sudo -u $APP_USER bash -c 'set -a; . $ENV_FILE; set +a; cd $APP_DIR && .venv/bin/python manage.py \"\$@\"' tn25"
     echo "Create the first owner login with:"
-    echo "  $manage createsuperuser'"
-    echo "Or, to try things out, a demo hotel with its own login:"
-    echo "  $manage load_demo_hotel --email demo@example.com --password <a long password>'"
+    echo "  $manage createsuperuser"
+    echo "Or, to try things out, a demo hotel with its own login (put the password in quotes):"
+    echo "  $manage load_demo_hotel --email demo@example.com --password 'a long password'"
     exit 0
   fi
   sleep 2
