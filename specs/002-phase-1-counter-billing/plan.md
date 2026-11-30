@@ -90,6 +90,10 @@ No violations; Complexity Tracking empty.
 7. **Trying milestones**: `deploy/update.sh <branch>` and `counter\update.ps1 -Branch <branch>`
    (back up, fetch, re-run install, health check) and a demo hotel loader.
 8. **Technical design**: as in the sections below.
+9. **Counter timings** (T205, decided 2026-11-30): pull interval, push delay, batch size,
+   back-off cap, clock limits, safety-copy interval and backup hour stay as fields on the
+   counter's settings row, with the defaults in the model. No environment variables: one place
+   to look, kept across updates, and later editable from the owner pages.
 
 ## Milestones
 

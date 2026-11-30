@@ -169,6 +169,22 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_THROTTLE_RATES": {"pairing": "10/min"},
+    # The server sits behind Caddy, which appends the caller's address to X-Forwarded-For, so
+    # throttles count each client rather than Caddy itself (T203). Counters have no proxy.
+    "NUM_PROXIES": env.int("TN25_NUM_PROXIES", default=0 if IS_COUNTER else 1),
+}
+
+# Throttle and login-limit counts must be shared by every Gunicorn worker (T203). A file cache
+# in the data folder does that with no extra service; the counter keeps a per-process cache.
+CACHES = {
+    "default": (
+        {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}
+        if IS_COUNTER
+        else {
+            "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+            "LOCATION": str(DATA_DIR / "cache"),
+        }
+    )
 }
 SPECTACULAR_SETTINGS = {
     "TITLE": "Tn25 API",

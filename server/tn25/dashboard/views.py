@@ -52,6 +52,11 @@ def owner_view(view: Callable[..., HttpResponse]) -> View:
     return wrapper
 
 
+def lock_business(business: Business) -> None:
+    """Hold the business row until the transaction ends (PostgreSQL; SQLite writes in turn)."""
+    Business.objects.select_for_update().filter(pk=business.pk).exists()
+
+
 def _snapshot(obj: models.Model, fields: list[str]) -> dict[str, Any]:
     return {name: _plain(getattr(obj, name)) for name in fields}
 
@@ -239,34 +244,48 @@ def item_edit(request: HttpRequest, business: Business, pk: str | None = None) -
     formset = forms.VariantFormSet(
         data, instance=item, form_kwargs={"business": business}, prefix="variants"
     )
-    if (
-        request.method == "POST"
-        and form.is_valid()
-        and formset.is_valid()
-        and forms.check_codes_in_one_submission(form, formset)
-    ):
+    saved = False
+    if request.method == "POST":
         with transaction.atomic():
-            item = form.save()
-            for variant in formset.save(commit=False):
-                variant.business = business
-                variant.item = item
-                variant.save()
-                old_price = variant_prices.get(variant.pk)
-                if old_price and old_price != (variant.price, variant.packing_charge):
-                    audit.record(
-                        business.id,
-                        "price.changed",
-                        variant,
-                        user=request.user,
-                        before={"price": old_price[0], "packing_charge": old_price[1]},
-                        after={"price": variant.price, "packing_charge": variant.packing_charge},
-                    )
-            if pk:
-                old, new = audit.changes(before, _snapshot(item, ITEM_AUDIT_FIELDS))
-                if new:
-                    audit.record(
-                        business.id, "item.changed", item, user=request.user, before=old, after=new
-                    )
+            # T201: one code check and save at a time per business, so two owners saving at
+            # once cannot both take the same item code.
+            lock_business(business)
+            if (
+                form.is_valid()
+                and formset.is_valid()
+                and forms.check_codes_in_one_submission(form, formset)
+            ):
+                item = form.save()
+                for variant in formset.save(commit=False):
+                    variant.business = business
+                    variant.item = item
+                    variant.save()
+                    old_price = variant_prices.get(variant.pk)
+                    if old_price and old_price != (variant.price, variant.packing_charge):
+                        audit.record(
+                            business.id,
+                            "price.changed",
+                            variant,
+                            user=request.user,
+                            before={"price": old_price[0], "packing_charge": old_price[1]},
+                            after={
+                                "price": variant.price,
+                                "packing_charge": variant.packing_charge,
+                            },
+                        )
+                if pk:
+                    old, new = audit.changes(before, _snapshot(item, ITEM_AUDIT_FIELDS))
+                    if new:
+                        audit.record(
+                            business.id,
+                            "item.changed",
+                            item,
+                            user=request.user,
+                            before=old,
+                            after=new,
+                        )
+                saved = True
+    if saved:
         messages.success(request, _("Saved %(name)s.") % {"name": item.name})
         return redirect("owner-items")
     title = _("Edit item") if pk else _("Add item")

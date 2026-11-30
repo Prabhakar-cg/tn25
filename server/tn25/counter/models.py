@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
 
 from django.db import models
@@ -30,6 +31,12 @@ class CounterConfig(models.Model):
     offline_since = models.DateTimeField(null=True, blank=True)
     last_error = models.TextField(blank=True)
     clock_drift_seconds = models.IntegerField(null=True, blank=True)
+    # When the drift was measured, by this PC's wall clock and its monotonic clock, so a clock
+    # moved while offline shows at once (T200).
+    clock_checked_at = models.DateTimeField(null=True, blank=True)
+    clock_checked_mono = models.FloatField(null=True, blank=True)
+    # One pull at a time (T202): set while a pull runs.
+    pulling_since = models.DateTimeField(null=True, blank=True)
     sync_requested = models.BooleanField(default=False)
 
     # Cashier PIN entry: 5 wrong tries lock it for 5 minutes (plan "Security").
@@ -66,10 +73,32 @@ class CounterConfig(models.Model):
     def is_paired(self) -> bool:
         return bool(self.device_token and self.business_id)
 
+    def record_drift(self, server_time: datetime) -> None:
+        now = timezone.now()
+        self.clock_drift_seconds = round((server_time - now).total_seconds())
+        self.clock_checked_at = now
+        self.clock_checked_mono = time.monotonic()
+
+    def current_drift(self) -> int:
+        """The measured drift, corrected for any change of this PC's clock since (T200).
+
+        The monotonic clock is not moved when someone changes the date and time, so the gap
+        between how far it and the wall clock have moved is exactly the change. After a
+        restart the monotonic clock starts again and the measured drift is used as it is.
+        """
+        drift = self.clock_drift_seconds or 0
+        if self.clock_checked_at is None or self.clock_checked_mono is None:
+            return drift
+        mono_gone = time.monotonic() - self.clock_checked_mono
+        if mono_gone < 0:
+            return drift
+        wall_gone = (timezone.now() - self.clock_checked_at).total_seconds()
+        return round(drift - (wall_gone - mono_gone))
+
     @property
     def clock_state(self) -> str:
         """``ok``, ``warn`` or ``block`` (spec US2 scenario 5)."""
-        drift = abs(self.clock_drift_seconds or 0)
+        drift = abs(self.current_drift())
         if drift > self.clock_block_seconds:
             return "block"
         if drift > self.clock_warn_seconds:

@@ -192,20 +192,23 @@ dashboard totals (M6).
 
 ### Carried over from the PR #8 review (deferred by Prabha)
 
-- [ ] T200 Detect a local clock change while offline (store a monotonic reading with each drift
+- [x] T200 Detect a local clock change while offline (store a monotonic reading with each drift
   measurement) so the clock status and billing block do not wait for the next pull.
-- [ ] T201 Item codes unique per business across items and variants at the database level, or
-  a per-business lock held from the code check to the save.
-- [ ] T202 One pull at a time on a counter (lock), saving only the fields each pull owns and
+- [x] T201 Item codes unique per business across items and variants at the database level, or
+  a per-business lock held from the code check to the save. Done as the lock: the business
+  row is held from the check to the save.
+- [x] T202 One pull at a time on a counter (lock), saving only the fields each pull owns and
   never clearing a "Sync now" request made during a pull. The field saving and "Sync now" parts
-  were done with T232; the lock is still open (only the worker and the pairing page pull).
-- [ ] T203 Pairing throttle shared across gunicorn workers (Redis cache) and per client behind
-  Caddy (`NUM_PROXIES`).
-- [ ] T204 System check that warns when the server's database role is a superuser or has
+  were done with T232; the lock is a flag on the counter's settings row, claimed in one update.
+- [x] T203 Pairing throttle shared across gunicorn workers (Redis cache) and per client behind
+  Caddy (`NUM_PROXIES`). Done with a file cache in the data folder (no Redis needed) and
+  `NUM_PROXIES` 1 on the server.
+- [x] T204 System check that warns when the server's database role is a superuser or has
   BYPASSRLS.
-- [ ] T205 Decide whether counter timings stay as database settings or also read environment
-  defaults; record it in plan.md.
-- [ ] T206 Translate the `load_demo_hotel` messages if it becomes owner-facing.
+- [x] T205 Decide whether counter timings stay as database settings or also read environment
+  defaults; record it in plan.md. Decided: database settings only (plan decision 9).
+- [x] T206 Translate the `load_demo_hotel` messages if it becomes owner-facing. Decided: it
+  stays a tool for Prabha only, so its messages stay in English.
 
 ## M3 — Tables and kitchen (US4)
 
