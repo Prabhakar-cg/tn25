@@ -32,6 +32,7 @@ $ErrorActionPreference = 'Stop'
 $RepoDir = Split-Path -Parent $PSScriptRoot
 $Database = Join-Path $DataDir 'counter.sqlite3'
 $BackupDir = Join-Path $DataDir 'backups'
+$BackupsToKeep = $KeepBackups   # read inside a Step block, where the analyzer cannot see it
 
 function Step([string]$Description, [scriptblock]$Action) {
     Write-Host "==> $Description"
@@ -88,7 +89,7 @@ Step 'Backing up the counter database' {
     }
     Write-Host "    saved $BackupDir\counter-$stamp.sqlite3"
     Get-ChildItem -LiteralPath $BackupDir -Filter 'counter-*.sqlite3' |
-        Sort-Object Name -Descending | Select-Object -Skip $KeepBackups |
+        Sort-Object Name -Descending | Select-Object -Skip $BackupsToKeep |
         ForEach-Object {
             Remove-Item -LiteralPath $_.FullName -Force
             foreach ($suffix in '-wal', '-shm') {
