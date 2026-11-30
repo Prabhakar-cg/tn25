@@ -180,20 +180,13 @@ def test_tables_and_hide(owner_client, business):
     assert AuditEvent.objects.filter(action="table.hidden").exists()
 
 
-@pytest.mark.parametrize(
-    ("target", "expected"),
-    [
-        ("/owner/menu/items/", "/owner/menu/items/"),
-        ("https://evil.example/", "/owner/"),
-        ("//evil.example/", "/owner/"),
-        ("", "/owner/"),
-    ],
-)
-def test_hide_only_returns_to_this_site(owner_client, business, target, expected):
+def test_hide_returns_to_its_list_page_never_elsewhere(owner_client, business):
     owner = Staff.objects.get(role="owner")
-    response = owner_client.post(f"/owner/hide/staff/{owner.pk}/", {"next": target})
+    response = owner_client.post(
+        f"/owner/hide/staff/{owner.pk}/", {"next": "https://evil.example/"}
+    )
     assert response.status_code == 302
-    assert response["Location"] == expected
+    assert response["Location"] == "/owner/staff/"
 
 
 def test_owner_cannot_be_hidden(owner_client, business):

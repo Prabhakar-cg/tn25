@@ -17,9 +17,7 @@ from django.contrib.auth.decorators import login_required
 from django.db import models, transaction
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse
 from django.utils import timezone
-from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_POST
 
@@ -299,22 +297,23 @@ def staff_edit(request: HttpRequest, business: Business, pk: str | None = None) 
 
 # Hide / show (never delete, FR-009) -------------------------------------------------------
 
-HIDEABLE: dict[str, type[models.Model]] = {
-    "category": Category,
-    "item": MenuItem,
-    "area": Area,
-    "table": Table,
-    "staff": Staff,
-    "counter": Counter,
+# What can be hidden, and the list page its Hide button sits on (where the owner returns).
+HIDEABLE: dict[str, tuple[type[models.Model], str]] = {
+    "category": (Category, "owner-items"),
+    "item": (MenuItem, "owner-items"),
+    "area": (Area, "owner-tables"),
+    "table": (Table, "owner-tables"),
+    "staff": (Staff, "owner-staff"),
+    "counter": (Counter, "owner-counters"),
 }
 
 
 @require_POST
 @owner_view
 def toggle_hidden(request: HttpRequest, business: Business, kind: str, pk: str) -> HttpResponse:
-    model = HIDEABLE.get(kind)
-    if model is None:
+    if kind not in HIDEABLE:
         raise Http404
+    model, list_page = HIDEABLE[kind]
     obj: Any = get_object_or_404(model, pk=pk, business=business)
     if kind == "staff" and obj.role == Staff.Role.OWNER:
         messages.warning(request, _("The owner cannot be hidden."))
@@ -324,13 +323,7 @@ def toggle_hidden(request: HttpRequest, business: Business, kind: str, pk: str) 
         audit.record(
             business.id, f"{kind}.hidden" if obj.hidden else f"{kind}.shown", obj, user=request.user
         )
-    # Only go back to a page on this site: never let a form send the owner elsewhere.
-    target = request.POST.get("next", "")
-    if not url_has_allowed_host_and_scheme(
-        target, allowed_hosts={request.get_host()}, require_https=request.is_secure()
-    ):
-        target = reverse("owner-home")
-    return redirect(target)
+    return redirect(list_page)
 
 
 # Counters and pairing (US2) ---------------------------------------------------------------
