@@ -15,6 +15,8 @@
     <div class="item-grid">
       {% for button in buttons %}
       <div class="item-btn"><div>{{ button.name }}</div><div class="code">{{ button.code }}</div><div class="price">{{ button.price|inr }}</div></div>
+      {% empty %}
+      {% if current %}<p class="muted">{% translate "No items in this category yet, or all are hidden. Add them on the owner pages." %}</p>{% endif %}
       {% endfor %}
     </div>
   </section>
