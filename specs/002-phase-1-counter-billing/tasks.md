@@ -97,7 +97,15 @@ reconnecting.
 
 ## M2 — First bills (US3, US2 push)
 
-Tasks written when M1 is merged.
+Tasks written when M1 is merged. Carried over from the PR #8 review (deferred by Prabha):
+
+- [ ] T200 Detect a local clock change while offline (store a monotonic reading with each drift measurement) so the clock status and billing block do not wait for the next pull.
+- [ ] T201 Item codes unique per business across items and variants at the database level, or a per-business lock held from the code check to the save.
+- [ ] T202 One pull at a time on a counter (lock), saving only the fields each pull owns and never clearing a "Sync now" request made during a pull.
+- [ ] T203 Pairing throttle shared across gunicorn workers (Redis cache) and per client behind Caddy (`NUM_PROXIES`).
+- [ ] T204 System check that warns when the server's database role is a superuser or has BYPASSRLS.
+- [ ] T205 Decide whether counter timings stay as database settings or also read environment defaults; record it in plan.md.
+- [ ] T206 Translate the `load_demo_hotel` messages if it becomes owner-facing.
 
 ## M3 — Tables and kitchen (US4)
 
