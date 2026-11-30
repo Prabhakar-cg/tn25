@@ -142,7 +142,7 @@ dashboard totals (M6).
   tap adds 1 or increases quantity; remove or change quantity before issue without a PIN;
   sold-out and hidden items greyed and refused; kitchen note per line. Keyboard: F-keys for
   General, Parcel, Pay and Clear
-- [ ] T223 [US3] Sold-out switch at the counter: "sold out today" (resets at the next business
+- [x] T223 [US3] Sold-out switch at the counter: "sold out today" (resets at the next business
   day) and "off until switched back"; works offline, audited, pushed to the server; the
   server shows it on the owner menu page
 - [x] T224 [US3] Pay cash: optional amount received shows change; confirm issues the bill
@@ -158,25 +158,25 @@ dashboard totals (M6).
   total, print status) with Print again for the current shift only (earlier shifts need the
   owner PIN, M4). Print status arrives with the print queue in M5: the browser print dialog
   does not report whether the page came out
-- Counter side of T223 done (switches, greying, refusal, an append-only row per press); push
-  and the owner menu page wait for T230
+- [x] T223 done: counter switches (an append-only row per press), pushed with T230, shown as
+  "sold out" on the owner menu page
 
 ### Push sync (US2)
 
-- [ ] T230 [US2] Counter outbox: OutboxEntry written in the same transaction as each
+- [x] T230 [US2] Counter outbox: OutboxEntry written in the same transaction as each
   counter-owned row (bills, lines, payments, shifts, sold-out switches, audit events); status
   bar shows items waiting
-- [ ] T231 [US2] `POST /api/sync/push`: batches of up to 100, each entry accepted or duplicate
+- [x] T231 [US2] `POST /api/sync/push`: batches of up to 100, each entry accepted or duplicate
   by UUID, validated against the device's business and counter, stored with `received_at`;
   revoked tokens refused except for entries created before the revoke time (spec US2
   scenario 6); RLS keeps businesses apart. API tests: same batch twice, out-of-order entries,
   wrong business, after revoke
-- [ ] T232 [US2] Worker push loop: a few seconds after each bill, batches of 100, entries
+- [x] T232 [US2] Worker push loop: a few seconds after each bill, batches of 100, entries
   removed only after the server confirms, back-off capped at 5 minutes; tests with a fake
   server that fails, times out and answers twice
-- [ ] T233 [US2] Safety copy every 15 minutes while unsent records exist, and the nightly
+- [x] T233 [US2] Safety copy every 15 minutes while unsent records exist, and the nightly
   SQLite backup keeping the last 7 (FR-041), both by the worker into `C:\ProgramData\Tn25\backups`
-- [ ] T234 [US2] Owner pages: a simple Bills list (date, number, type, total, cashier, received
+- [x] T234 [US2] Owner pages: a simple Bills list (date, number, type, total, cashier, received
   time) and bill detail, so pushed bills can be checked on the Pi. Totals and exports stay in M6
 
 ### Speed and trying it
@@ -196,7 +196,8 @@ dashboard totals (M6).
 - [ ] T201 Item codes unique per business across items and variants at the database level, or
   a per-business lock held from the code check to the save.
 - [ ] T202 One pull at a time on a counter (lock), saving only the fields each pull owns and
-  never clearing a "Sync now" request made during a pull.
+  never clearing a "Sync now" request made during a pull. The field saving and "Sync now" parts
+  were done with T232; the lock is still open (only the worker and the pairing page pull).
 - [ ] T203 Pairing throttle shared across gunicorn workers (Redis cache) and per client behind
   Caddy (`NUM_PROXIES`).
 - [ ] T204 System check that warns when the server's database role is a superuser or has

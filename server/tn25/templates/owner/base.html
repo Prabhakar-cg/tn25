@@ -5,6 +5,7 @@
   {% if user.is_authenticated %}
   <nav>
     <a href="{% url 'owner-home' %}">{% translate "Home" %}</a>
+    <a href="{% url 'owner-bills' %}">{% translate "Bills" %}</a>
     <a href="{% url 'owner-items' %}">{% translate "Menu" %}</a>
     <a href="{% url 'owner-tables' %}">{% translate "Tables" %}</a>
     <a href="{% url 'owner-staff' %}">{% translate "Staff" %}</a>

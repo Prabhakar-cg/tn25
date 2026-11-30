@@ -5,7 +5,8 @@
     <span><span class="dot"></span>{% translate "Online" %}</span>
   {% endif %}
   <span>{% translate "Last sync" %}: {{ config.last_sync_at|date:"j M, H:i"|default:"-" }}</span>
-  <span>{% translate "Waiting to send" %}: 0</span>
+  <span>{% translate "Waiting to send" %}: {{ config.waiting }}</span>
+  {% with stuck=config.not_sendable %}{% if stuck %}<span class="notice bad">{% blocktranslate count counter=stuck %}{{ counter }} record could not be sent. Call the owner.{% plural %}{{ counter }} records could not be sent. Call the owner.{% endblocktranslate %}</span>{% endif %}{% endwith %}
   {% if config.clock_state == "warn" %}<span class="notice warn">{% blocktranslate with minutes=config.clock_warn_minutes %}This PC's clock is more than {{ minutes }} minutes off. Please correct it.{% endblocktranslate %}</span>{% endif %}
   {% if config.clock_state == "block" %}<span class="notice bad">{% blocktranslate with minutes=config.clock_block_minutes %}This PC's clock is more than {{ minutes }} minutes off. Billing is stopped until it is corrected.{% endblocktranslate %}</span>{% endif %}
   {% if config.last_error %}<span class="muted" title="{{ config.last_error }}">{% translate "Last sync failed" %}</span>{% endif %}

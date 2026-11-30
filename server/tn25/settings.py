@@ -104,6 +104,8 @@ TEMPLATES = [
 # quick local runs and unit tests.
 DATA_DIR = Path(env.str("TN25_DATA_DIR", default=str(BASE_DIR / "var")))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+# Counter safety copies and nightly backups (FR-041): C:\ProgramData\Tn25\backups on Windows.
+TN25_BACKUP_DIR = Path(env.str("TN25_BACKUP_DIR", default=str(DATA_DIR / "backups")))
 if IS_COUNTER:
     DATABASES = {
         "default": {

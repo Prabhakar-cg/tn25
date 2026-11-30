@@ -70,3 +70,37 @@ def apply_record(record: dict[str, Any]) -> None:
     }
     pk = model._meta.pk.to_python(record["id"])
     model._default_manager.update_or_create(pk=pk, defaults=values)
+
+
+# Counter-owned models pushed to the server, parents before children (FR-012).
+PUSHED_MODELS = (
+    "billing.Shift",
+    "billing.Order",
+    "billing.Bill",
+    "billing.BillLine",
+    "billing.Payment",
+    "billing.SoldOutSwitch",
+    "audit.AuditEvent",
+)
+# Pushed rows that are never changed once made: a second copy is a duplicate, not an update.
+INSERT_ONLY = {
+    "billing.Bill",
+    "billing.BillLine",
+    "billing.Payment",
+    "billing.SoldOutSwitch",
+    "audit.AuditEvent",
+}
+# Set by the server, never sent by a counter.
+SERVER_FIELDS = {"received_at"}
+
+
+def pushed_fields(model: type[models.Model]) -> dict[str, models.Field[Any, Any]]:
+    return {
+        field.attname: field
+        for field in model._meta.concrete_fields
+        if not field.primary_key and field.name not in SERVER_FIELDS
+    }
+
+
+def to_push_fields(obj: models.Model) -> dict[str, Any]:
+    return {name: _encode(getattr(obj, name)) for name in pushed_fields(type(obj))}

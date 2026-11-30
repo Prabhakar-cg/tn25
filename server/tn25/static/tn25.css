@@ -89,3 +89,4 @@ button.mini { padding: 0 7px; font-size: 0.9rem; line-height: 1.6; }
 .change { font-size: 1.4rem; }
 .print-frame { position: absolute; width: 0; height: 0; border: 0; visibility: hidden; }
 @media (max-width: 900px) { .billing-layout { grid-template-columns: 1fr; } .menu { grid-template-columns: 1fr; } }
+.sold-out { color: var(--bad); font-size: 0.85rem; }

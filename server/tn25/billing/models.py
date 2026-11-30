@@ -14,7 +14,7 @@ from django.db import models
 from django.utils.translation import gettext_lazy as _
 
 from tn25.billing import calc
-from tn25.core.models import BusinessOwned
+from tn25.core.models import BusinessOwned, Pushed
 
 
 class Immutable(models.Model):
@@ -38,7 +38,7 @@ class BillType(models.TextChoices):
     TABLE = calc.TABLE, _("Table")
 
 
-class Shift(BusinessOwned):
+class Shift(Pushed, BusinessOwned):
     """A cashier's time at the counter, from opening cash to the cash count (FR-027, FR-028)."""
 
     class Status(models.TextChoices):
@@ -71,7 +71,7 @@ class Shift(BusinessOwned):
         return f"{self.business_day} {self.get_status_display()}"
 
 
-class Order(BusinessOwned):
+class Order(Pushed, BusinessOwned):
     """An open ticket before it becomes a bill. Lines keep the price at the time they were added."""
 
     class Status(models.TextChoices):
@@ -151,7 +151,7 @@ class NumberSeries(BusinessOwned):
         return f"{self.kind} {self.financial_year}: {self.last}"
 
 
-class Bill(Immutable, BusinessOwned):
+class Bill(Pushed, Immutable, BusinessOwned):
     """An issued bill: a GST tax invoice. Its own copy of every name, price and tax amount."""
 
     counter = models.ForeignKey("business.Counter", on_delete=models.PROTECT, related_name="+")
@@ -184,7 +184,7 @@ class Bill(Immutable, BusinessOwned):
         return self.number
 
 
-class BillLine(Immutable, BusinessOwned):
+class BillLine(Pushed, Immutable, BusinessOwned):
     bill = models.ForeignKey(Bill, on_delete=models.PROTECT, related_name="lines")
     position = models.PositiveIntegerField()
     item = models.ForeignKey(
@@ -215,7 +215,7 @@ class BillLine(Immutable, BusinessOwned):
         return f"{self.quantity} x {self.name}"
 
 
-class Payment(Immutable, BusinessOwned):
+class Payment(Pushed, Immutable, BusinessOwned):
     """Cash paid for a bill (more methods in phase 2). ``received`` and ``change`` are optional."""
 
     class Method(models.TextChoices):
@@ -231,7 +231,7 @@ class Payment(Immutable, BusinessOwned):
         return f"{self.method} {self.amount}"
 
 
-class SoldOutSwitch(Immutable, BusinessOwned):
+class SoldOutSwitch(Pushed, Immutable, BusinessOwned):
     """One press of the sold-out switch at the counter (FR-013). The latest press wins.
 
     ``today`` is sold out until the next business day; ``held`` stays off until switched back;

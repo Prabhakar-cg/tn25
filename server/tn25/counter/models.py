@@ -5,6 +5,9 @@ from __future__ import annotations
 from datetime import datetime
 
 from django.db import models
+from django.utils import timezone
+
+from tn25.core.ids import uuid7
 
 
 class CounterConfig(models.Model):
@@ -37,6 +40,17 @@ class CounterConfig(models.Model):
     )
 
     pull_interval_seconds = models.PositiveIntegerField(default=60)
+    # Push: a few seconds after a bill, batches of up to 100, back-off capped at 5 minutes.
+    push_delay_seconds = models.PositiveIntegerField(default=3)
+    push_batch_size = models.PositiveIntegerField(default=100)
+    push_backoff_max_seconds = models.PositiveIntegerField(default=5 * 60)
+    push_failures = models.PositiveIntegerField(default=0)
+    next_push_at = models.DateTimeField(null=True, blank=True)
+    # Safety copies while unsent records exist, and a nightly backup (FR-041).
+    safety_copy_minutes = models.PositiveIntegerField(default=15)
+    last_safety_copy_at = models.DateTimeField(null=True, blank=True)
+    backup_hour = models.PositiveSmallIntegerField(default=3)
+    backups_kept = models.PositiveSmallIntegerField(default=7)
     clock_warn_seconds = models.PositiveIntegerField(default=5 * 60)
     clock_block_seconds = models.PositiveIntegerField(default=60 * 60)
 
@@ -75,9 +89,52 @@ class CounterConfig(models.Model):
         """Billing needs a completed first pull and a clock that is not far off."""
         return self.is_paired and self.first_pull_done and self.clock_state != "block"
 
+    @property
+    def waiting(self) -> int:
+        """Records not yet confirmed by the server, for the status bar."""
+        return OutboxEntry.objects.filter(rejected_at__isnull=True).count()
+
+    @property
+    def not_sendable(self) -> int:
+        return OutboxEntry.objects.filter(rejected_at__isnull=False).count()
+
     def due(self, now: datetime) -> bool:
         if not self.is_paired:
             return False
         if self.sync_requested or self.last_attempt_at is None:
             return True
         return (now - self.last_attempt_at).total_seconds() >= self.pull_interval_seconds
+
+
+class OutboxEntry(models.Model):
+    """A copy of a counter-made row waiting to be sent to the server (FR-012).
+
+    ``seq`` keeps the order rows were saved in, so parents always reach the server before
+    their children. ``entry_id`` lets the server accept each entry exactly once. An entry
+    leaves the outbox only when the server confirms it.
+    """
+
+    seq = models.BigAutoField(primary_key=True)
+    entry_id = models.UUIDField(default=uuid7, unique=True, editable=False)
+    model = models.CharField(max_length=60)
+    object_id = models.UUIDField()
+    fields = models.JSONField()
+    created_at = models.DateTimeField(default=timezone.now)
+    rejected_at = models.DateTimeField(null=True, blank=True)
+    error = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["seq"]
+
+    def __str__(self) -> str:
+        return f"{self.seq} {self.model} {self.object_id}"
+
+    def as_payload(self) -> dict[str, object]:
+        return {
+            "id": str(self.entry_id),
+            "seq": self.seq,
+            "model": self.model,
+            "object_id": str(self.object_id),
+            "created_at": self.created_at.isoformat(),
+            "fields": self.fields,
+        }

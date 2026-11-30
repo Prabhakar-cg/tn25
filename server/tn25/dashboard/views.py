@@ -7,7 +7,7 @@ Every view works on the logged-in owner's business only. Row-level security (set
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import time
+from datetime import date, time, timedelta
 from functools import wraps
 from typing import Any
 
@@ -22,8 +22,10 @@ from django.utils.translation import gettext as _
 from django.views.decorators.http import require_POST
 
 from tn25.audit import log as audit
+from tn25.billing.models import Bill, sold_out_keys
 from tn25.business.models import Business, Counter, Outlet, Staff
 from tn25.core import rls
+from tn25.core.businessday import business_day
 from tn25.dashboard import forms
 from tn25.menu.models import Category, MenuItem
 from tn25.seating.models import Area, Table
@@ -133,7 +135,16 @@ def business_edit(request: HttpRequest, business: Business) -> HttpResponse:
 
 @owner_view
 def items(request: HttpRequest, business: Business) -> HttpResponse:
-    categories = Category.objects.filter(business=business).prefetch_related("items__variants")
+    categories = list(
+        Category.objects.filter(business=business).prefetch_related("items__variants")
+    )
+    # Sold-out switches pressed at the counter arrive with the push (T223).
+    off = sold_out_keys(business.pk, business_day(timezone.now(), business.day_cutoff))
+    for category in categories:
+        for item in category.items.all():
+            item.sold_out = (item.pk, None) in off  # type: ignore[attr-defined]
+            for variant in item.variants.all():
+                variant.sold_out = (item.pk, variant.pk) in off  # type: ignore[attr-defined]
     form = forms.CategoryForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         category = form.save(commit=False)
@@ -393,3 +404,41 @@ def revoke_token(request: HttpRequest, business: Business, pk: str) -> HttpRespo
         audit.record(business.id, "counter.revoked", token.counter, user=request.user)
         messages.success(request, _("The counter can no longer sync until it is paired again."))
     return redirect("owner-counters")
+
+
+@owner_view
+def bills(request: HttpRequest, business: Business) -> HttpResponse:
+    """Bills that counters have sent, one business day at a time (T234). Totals come in M6."""
+    today = business_day(timezone.now(), business.day_cutoff)
+    try:
+        day = date.fromisoformat(request.GET.get("day", "")) if request.GET.get("day") else today
+    except ValueError:
+        day = today
+    day_bills = (
+        Bill.objects.filter(business=business, business_day=day)
+        .select_related("counter", "cashier")
+        .order_by("counter__name", "sequence")
+    )
+    return render(
+        request,
+        "owner/bills.html",
+        {
+            "bills": day_bills,
+            "day": day,
+            "today": today,
+            "previous": day - timedelta(days=1),
+            "next": day + timedelta(days=1) if day < today else None,
+        },
+    )
+
+
+@owner_view
+def bill_detail(request: HttpRequest, business: Business, pk: str) -> HttpResponse:
+    bill = get_object_or_404(
+        Bill.objects.select_related("counter", "cashier", "shift"), pk=pk, business=business
+    )
+    return render(
+        request,
+        "owner/bill_detail.html",
+        {"bill": bill, "lines": bill.lines.all(), "payments": bill.payments.all()},
+    )

@@ -1,0 +1,155 @@
+"""Server side of push: store counter-made rows exactly once (FR-012, spec US2 scenario 6).
+
+Each entry is checked on its own: it must belong to the device's business and counter, and
+every row it points to must belong to the same business. One bad entry is rejected without
+stopping the rest of the batch; its children are then rejected too, because their parent is
+missing.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from django.apps import apps
+from django.core.exceptions import ValidationError
+from django.db import DatabaseError, models, transaction
+from django.utils import timezone
+from django.utils.translation import gettext as _
+
+from tn25.sync.models import DeviceToken, ReceivedEntry
+from tn25.sync.records import INSERT_ONLY, PUSHED_MODELS, pushed_fields
+
+MAX_BATCH = 100
+
+ACCEPTED = "accepted"
+DUPLICATE = "duplicate"  # already stored: the counter may drop it
+STALE = "stale"  # a newer copy of the row is already stored: the counter may drop it
+REJECTED = "rejected"  # can never be stored: the counter keeps it aside
+REFUSED = "refused"  # made after this counter was unpaired: the counter keeps it
+
+
+class RejectedError(Exception):
+    pass
+
+
+@dataclass
+class Batch:
+    token: DeviceToken
+    now: datetime = field(default_factory=timezone.now)
+    stored: dict[str, set[Any]] = field(default_factory=dict)  # rows saved in this batch
+
+    def result(self, entry: Any) -> dict[str, str]:
+        entry_id = entry.get("id") if isinstance(entry, dict) else None
+        try:
+            status = self._apply(entry)
+        except RejectedError as exc:
+            return {"id": str(entry_id), "status": REJECTED, "detail": str(exc)}
+        return {"id": str(entry_id), "status": status}
+
+    def _apply(self, entry: Any) -> str:
+        try:
+            entry_id = uuid.UUID(str(entry["id"]))
+            seq = int(entry["seq"])
+            label = str(entry["model"])
+            object_id = uuid.UUID(str(entry["object_id"]))
+            created_at = datetime.fromisoformat(str(entry["created_at"]))
+            raw = entry["fields"]
+            if not isinstance(raw, dict):
+                raise TypeError("fields must be an object")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RejectedError(_("The entry is not complete.")) from exc
+        if label not in PUSHED_MODELS:
+            raise RejectedError(_("%(model)s rows are not sent by counters.") % {"model": label})
+        revoked_at = self.token.revoked_at
+        if revoked_at is not None and created_at >= revoked_at:
+            return REFUSED
+        if ReceivedEntry.objects.filter(pk=entry_id).exists():
+            return DUPLICATE
+        model = apps.get_model(label)
+        values = self._values(model, raw)
+        try:
+            with transaction.atomic():
+                status = self._store(model, label, object_id, seq, values)
+                ReceivedEntry.objects.create(
+                    id=entry_id,
+                    business_id=self.token.business_id,
+                    counter_id=self.token.counter_id,
+                    seq=seq,
+                    model=label,
+                    object_id=object_id,
+                )
+        except DatabaseError as exc:
+            raise RejectedError(_("The server could not store this entry: %(error)s") % {
+                "error": exc
+            }) from exc  # fmt: skip
+        if status == ACCEPTED:
+            self.stored.setdefault(label, set()).add(object_id)
+        return status
+
+    def _values(self, model: type[models.Model], raw: dict[str, Any]) -> dict[str, Any]:
+        known = pushed_fields(model)
+        values: dict[str, Any] = {}
+        for name, value in raw.items():
+            if name not in known:
+                continue  # a field from a newer counter: ignore it
+            try:
+                values[name] = known[name].to_python(value)
+            except ValidationError as exc:
+                raise RejectedError(_("%(field)s is not valid.") % {"field": name}) from exc
+        if values.get("business_id") != self.token.business_id:
+            raise RejectedError(_("The entry belongs to another business."))
+        if "counter_id" in known and values.get("counter_id") != self.token.counter_id:
+            raise RejectedError(_("The entry belongs to another counter."))
+        for name, model_field in known.items():
+            if isinstance(model_field, models.ForeignKey) and name != "business_id":
+                self._check_parent(model_field, values.get(name))
+        return values
+
+    def _check_parent(self, model_field: models.ForeignKey[Any, Any], value: Any) -> None:
+        if value is None:
+            return
+        target = model_field.related_model
+        assert isinstance(target, type)
+        label = target._meta.label
+        if label == "business.Business":
+            ok = value == self.token.business_id
+        elif any(f.name == "business" for f in target._meta.concrete_fields):
+            ok = value in self.stored.get(label, set()) or (
+                target._default_manager.filter(
+                    pk=value, business_id=self.token.business_id
+                ).exists()
+            )
+        else:
+            ok = False  # for example an owner login: counters never point at one
+        if not ok:
+            raise RejectedError(
+                _("%(field)s points to a row this server does not have.")
+                % {"field": model_field.name}
+            )
+
+    def _store(
+        self,
+        model: type[models.Model],
+        label: str,
+        object_id: uuid.UUID,
+        seq: int,
+        values: dict[str, Any],
+    ) -> str:
+        manager = model._default_manager
+        exists = manager.filter(pk=object_id).exists()
+        if exists and label in INSERT_ONLY:
+            return DUPLICATE
+        if exists:
+            newer = ReceivedEntry.objects.filter(
+                counter_id=self.token.counter_id, model=label, object_id=object_id, seq__gt=seq
+            ).exists()
+            if newer:
+                return STALE
+            manager.filter(pk=object_id).update(**(values | {"updated_at": self.now}))
+            return ACCEPTED
+        row = model(pk=object_id, received_at=self.now, **values)
+        row.save(force_insert=True)
+        return ACCEPTED

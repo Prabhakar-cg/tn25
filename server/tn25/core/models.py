@@ -68,3 +68,26 @@ class ServerOwned(Versioned, BusinessOwned):
 
     class Meta:
         abstract = True
+
+
+class Pushed(models.Model):
+    """A row made at the counter and pushed to the server through the outbox (FR-012).
+
+    On the counter, saving the row also writes its outbox entry in the same transaction, so a
+    power cut leaves both or neither. The server stamps ``received_at`` when the row arrives.
+    """
+
+    received_at = models.DateTimeField(null=True, blank=True, editable=False)
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        if not settings.IS_COUNTER:
+            super().save(*args, **kwargs)
+            return
+        from tn25.counter.outbox import enqueue
+
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            enqueue(self)

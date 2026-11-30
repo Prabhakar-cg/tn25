@@ -1,0 +1,22 @@
+{% extends "owner/base.html" %}{% load i18n tn25 %}
+{% block title %}{{ bill.number }}{% endblock %}
+{% block content %}
+<p><a href="{% url 'owner-bills' %}?day={{ bill.business_day|date:'Y-m-d' }}">{% translate "Back to bills" %}</a></p>
+<h1>{% blocktranslate with number=bill.number %}Bill {{ number }}{% endblocktranslate %}</h1>
+<div class="panel">
+  <p>{{ bill.get_bill_type_display }}{% if bill.table_name %} · {{ bill.table_name }}{% endif %} · {{ bill.counter.name }} · {{ bill.cashier.name }}</p>
+  <p class="muted">{% blocktranslate with made=bill.created_at|date:"j M Y, H:i:s" received=bill.received_at|date:"j M Y, H:i:s" %}Saved at the counter {{ made }}. Received here {{ received }}.{% endblocktranslate %}</p>
+  <table class="list">
+    <tr><th>{% translate "Item" %}</th><th class="num">{% translate "Qty" %}</th><th class="num">{% translate "Price" %}</th><th class="num">{% translate "GST" %}</th><th class="num">{% translate "Taxable" %}</th><th class="num">{% translate "CGST" %}</th><th class="num">{% translate "SGST" %}</th><th class="num">{% translate "Total" %}</th></tr>
+    {% for line in lines %}
+    <tr><td>{% if line.is_packing %}{% blocktranslate with name=line.name %}{{ name }} (packing){% endblocktranslate %}{% else %}{{ line.name }}{% endif %}{% if line.note %}<br><span class="muted">{{ line.note }}</span>{% endif %}</td>
+      <td class="num">{{ line.quantity }}</td><td class="num">{{ line.unit_price|inr }}</td><td class="num">{{ line.gst_rate_bp|percent }}</td>
+      <td class="num">{{ line.taxable|inr }}</td><td class="num">{{ line.cgst|inr }}</td><td class="num">{{ line.sgst|inr }}</td><td class="num">{{ line.total|inr }}</td></tr>
+    {% endfor %}
+    <tr><th>{% translate "Total" %}</th><td></td><td></td><td></td><td class="num">{{ bill.taxable|inr }}</td><td class="num">{{ bill.cgst|inr }}</td><td class="num">{{ bill.sgst|inr }}</td><th class="num">{{ bill.total|inr }}</th></tr>
+  </table>
+  {% for payment in payments %}
+  <p>{{ payment.get_method_display }}: {{ payment.amount|inr }}{% if payment.received %} · {% translate "received" %} {{ payment.received|inr }} · {% translate "change" %} {{ payment.change|inr }}{% endif %}</p>
+  {% endfor %}
+</div>
+{% endblock %}

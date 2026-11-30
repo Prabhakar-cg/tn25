@@ -70,7 +70,10 @@ def pull(config: CounterConfig | None = None, client: Puller | None = None) -> i
     client = client or client_for(config)
     now = timezone.now()
     config.last_attempt_at = now
-    config.sync_requested = False
+    if config.sync_requested:
+        # Cleared now, so a "Sync now" pressed during this pull asks for another one.
+        CounterConfig.objects.filter(pk=config.pk).update(sync_requested=False)
+        config.sync_requested = False
     applied = 0
     finished = False
     try:
@@ -98,14 +101,18 @@ def pull(config: CounterConfig | None = None, client: Puller | None = None) -> i
         config.last_error = str(exc)
         if config.offline_since is None:
             config.offline_since = now
-        config.save(
-            update_fields=["last_attempt_at", "sync_requested", "last_error", "offline_since"]
-        )
+        config.save(update_fields=["last_attempt_at", "last_error", "offline_since"])
         raise
     config.clock_drift_seconds = _drift_seconds(server_time, timezone.now())
     config.first_pull_done = config.first_pull_done or finished
     config.last_sync_at = timezone.now()
     config.offline_since = None
     config.last_error = ""
-    config.save()
+    # Only the fields a pull owns, so a PIN lockout or push result saved meanwhile is kept.
+    config.save(
+        update_fields=[
+            "last_attempt_at", "cursor", "clock_drift_seconds", "first_pull_done",
+            "last_sync_at", "offline_since", "last_error",
+        ]
+    )  # fmt: skip
     return applied
