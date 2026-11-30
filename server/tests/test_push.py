@@ -379,7 +379,8 @@ def test_status_bar_shows_waiting_and_stuck(client, config, business):
     OutboxEntry.objects.filter(pk=OutboxEntry.objects.order_by("seq")[0].pk).update(rejected_at=NOW)
     with counter_mode:
         body = client.get("/counter/status/").content.decode()
-    assert "Waiting to send: 2" in body
+    assert "Records waiting: 2" in body
+    assert "Bills waiting to send: 0" in body
     assert "1 record could not be sent" in body
 
 

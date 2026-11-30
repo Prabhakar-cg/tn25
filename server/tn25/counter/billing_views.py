@@ -234,8 +234,21 @@ def _panel(request: HttpRequest, desk: Desk, **extra: Any) -> dict[str, Any]:
             (BillType.PARCEL, BillType.PARCEL.label, "F3"),
         ],
         "amounts": amounts,
+        "item_count": sum(line.quantity for line in lines),
+        "quick_cash": quick_cash(amounts.total),
         **extra,
     }
+
+
+NOTES = (10, 20, 50, 100, 200, 500, 2000)  # rupee notes a guest is likely to hand over
+
+
+def quick_cash(total: int, count: int = 3) -> list[int]:
+    """The next few notes (in paise) that cover ``total``, for one-tap cash buttons."""
+    if total <= 0:
+        return []
+    covering = [note * 100 for note in NOTES if note * 100 > total]
+    return covering[:count]
 
 
 def _render_panel(request: HttpRequest, desk: Desk, **extra: Any) -> HttpResponse:
@@ -300,6 +313,7 @@ def billing(request: HttpRequest, desk: Desk) -> HttpResponse:
             "config": desk.config,
             "categories": categories,
             "current": current,
+            "accent": categories.index(current) % 6 if current is not None else 0,
             "buttons": buttons,
             "printed": printed,
             "change": request.GET.get("change"),
@@ -431,7 +445,7 @@ def pay(request: HttpRequest, desk: Desk) -> HttpResponse:
             request, desk, error=_("Billing is stopped until the PC's clock is corrected.")
         )
     received = None
-    typed = request.POST.get("received", "").replace(",", "").strip()
+    typed = request.POST.get("received", "").replace(",", "").replace("₹", "").strip()
     if typed:
         try:
             received = rupees_to_paise(typed)

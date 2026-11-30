@@ -1,55 +1,71 @@
-{% load i18n tn25 %}<section id="order" class="order">
-  <div class="type-switch">
-    {% for value, label, key in bill_types %}
-    <button type="button" class="{% if bill_type == value %}active{% else %}secondary{% endif %}" hx-post="{% url 'counter-bill-type' %}" hx-vals='{"type": "{{ value }}"}' hx-target="#order" hx-swap="outerHTML" data-key="{{ key }}">{{ label }} <kbd>{{ key }}</kbd></button>
-    {% endfor %}
+{% load i18n tn25 %}<section id="order" class="ticket" aria-label="{% translate 'Order' %}">
+  <div class="ticket-head">
+    <div class="segmented" role="group">
+      {% for value, label, key in bill_types %}
+      <button type="button" class="{% if bill_type == value %}active{% endif %}" hx-post="{% url 'counter-bill-type' %}" hx-vals='{"type": "{{ value }}"}' hx-target="#order" hx-swap="outerHTML" data-key="{{ key }}">{{ label }}<kbd>{{ key }}</kbd></button>
+      {% endfor %}
+    </div>
+    {% if rows %}<span class="count">{% blocktranslate count counter=item_count %}{{ counter }} item{% plural %}{{ counter }} items{% endblocktranslate %}</span>{% endif %}
   </div>
-  {% if error %}<p class="notice bad" role="alert">{{ error }}</p>{% endif %}
+  {% if error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
   {% if matches %}
   <div class="matches">
     <p class="muted">{% translate "Did you mean:" %}</p>
     {% for button in matches %}
-    <button type="button" class="secondary" {% if button.sold_out %}disabled{% endif %} hx-post="{% url 'counter-add' %}" hx-vals='{"item": "{{ button.item.pk }}"{% if button.variant %}, "variant": "{{ button.variant.pk }}"{% endif %}}' hx-target="#order" hx-swap="outerHTML">{{ button.name }} <span class="muted">{{ button.code }}</span></button>
+    <button type="button" class="ghost small" {% if button.sold_out %}disabled{% endif %} hx-post="{% url 'counter-add' %}" hx-vals='{"item": "{{ button.item.pk }}"{% if button.variant %}, "variant": "{{ button.variant.pk }}"{% endif %}}' hx-target="#order" hx-swap="outerHTML">{{ button.name }} <span class="muted">{{ button.code }}</span></button>
     {% endfor %}
   </div>
   {% endif %}
-  <table class="order-lines">
+  <div class="lines">
     {% for row in rows %}
-    <tr>
-      <td class="qty">
-        <button type="button" class="mini secondary" hx-post="{% url 'counter-line' row.line.pk %}" hx-vals='{"action": "minus"}' hx-target="#order" hx-swap="outerHTML" aria-label="{% translate 'One less' %}">−</button>
-        <span>{{ row.line.quantity }}</span>
-        <button type="button" class="mini secondary" hx-post="{% url 'counter-line' row.line.pk %}" hx-vals='{"action": "plus"}' hx-target="#order" hx-swap="outerHTML" aria-label="{% translate 'One more' %}">+</button>
-      </td>
-      <td>{{ row.line.name }}
-        <details class="note"><summary class="muted">{% if row.line.note %}{{ row.line.note }}{% else %}{% translate "note" %}{% endif %}</summary>
-          <form hx-post="{% url 'counter-line' row.line.pk %}" hx-target="#order" hx-swap="outerHTML"><input type="hidden" name="action" value="note"><input type="text" name="note" value="{{ row.line.note }}" maxlength="120"><button class="mini">{% translate "Save" %}</button></form>
+    <div class="line">
+      <div class="line-main">
+        <span class="line-name">{{ row.line.name }}</span>
+        <span class="line-price">{{ row.value|inr }}</span>
+      </div>
+      <div class="line-sub">
+        <div class="stepper">
+          <button type="button" hx-post="{% url 'counter-line' row.line.pk %}" hx-vals='{"action": "minus"}' hx-target="#order" hx-swap="outerHTML" aria-label="{% translate 'One less' %}">−</button>
+          <span>{{ row.line.quantity }}</span>
+          <button type="button" hx-post="{% url 'counter-line' row.line.pk %}" hx-vals='{"action": "plus"}' hx-target="#order" hx-swap="outerHTML" aria-label="{% translate 'One more' %}">+</button>
+        </div>
+        <span class="muted unit">{{ row.line.unit_price|inr }}</span>
+        <details class="note"><summary>{% if row.line.note %}{{ row.line.note }}{% else %}{% translate "note" %}{% endif %}</summary>
+          <form hx-post="{% url 'counter-line' row.line.pk %}" hx-target="#order" hx-swap="outerHTML"><input type="hidden" name="action" value="note"><input type="text" name="note" value="{{ row.line.note }}" maxlength="120"><button class="ghost small">{% translate "Save" %}</button></form>
         </details>
-        {% if row.packing %}<div class="muted">{{ row.packing_name }} {{ row.packing|inr }}</div>{% endif %}
-      </td>
-      <td class="num">{{ row.value|inr }}</td>
-      <td><button type="button" class="mini secondary" hx-post="{% url 'counter-line' row.line.pk %}" hx-vals='{"action": "remove"}' hx-target="#order" hx-swap="outerHTML" aria-label="{% translate 'Remove' %}">×</button></td>
-    </tr>
-    {% empty %}
-    <tr><td class="muted">{% translate "Type an item code or tap an item." %}</td></tr>
-    {% endfor %}
-  </table>
-  {% if rows %}
-  <dl class="totals">
-    {% if not desk.business.gst_scheme == "composition" %}
-    <dt>{% translate "Taxable" %}</dt><dd>{{ amounts.taxable|inr }}</dd>
-    <dt>{% translate "CGST" %}</dt><dd>{{ amounts.cgst|inr }}</dd>
-    <dt>{% translate "SGST" %}</dt><dd>{{ amounts.sgst|inr }}</dd>
-    {% endif %}
-    <dt class="grand">{% translate "Total" %}</dt><dd class="grand">{{ amounts.total|inr }}</dd>
-  </dl>
-  <form class="pay" hx-post="{% url 'counter-pay' %}" hx-target="#order" hx-swap="outerHTML">
-    <label for="received">{% translate "Cash received (₹, optional)" %} <kbd>F8</kbd></label>
-    <div class="inline-row">
-      <input type="text" id="received" name="received" inputmode="decimal" autocomplete="off" data-key="F8">
-      <button class="pay-btn">{% translate "Cash paid · Print" %}</button>
+        <button type="button" class="remove" hx-post="{% url 'counter-line' row.line.pk %}" hx-vals='{"action": "remove"}' hx-target="#order" hx-swap="outerHTML" aria-label="{% translate 'Remove' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12 M18 6L6 18"/></svg></button>
+      </div>
+      {% if row.packing %}<div class="packing">{{ row.packing_name }} <span>{{ row.packing|inr }}</span></div>{% endif %}
     </div>
-  </form>
-  <button type="button" class="secondary" hx-post="{% url 'counter-clear' %}" hx-target="#order" hx-swap="outerHTML" data-key="F9">{% translate "Clear order" %} <kbd>F9</kbd></button>
+    {% empty %}
+    <div class="empty">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 6h24v36l-6-4-6 4-6-4-6 4z M18 16h12 M18 24h12 M18 32h6"/></svg>
+      <p>{% translate "Type an item code or tap an item." %}</p>
+    </div>
+    {% endfor %}
+  </div>
+  {% if rows %}
+  <div class="ticket-foot">
+    <dl class="totals">
+      {% if not desk.business.gst_scheme == "composition" %}
+      <dt>{% translate "Taxable" %}</dt><dd>{{ amounts.taxable|inr }}</dd>
+      <dt>{% translate "CGST" %}</dt><dd>{{ amounts.cgst|inr }}</dd>
+      <dt>{% translate "SGST" %}</dt><dd>{{ amounts.sgst|inr }}</dd>
+      {% endif %}
+    </dl>
+    <div class="grand"><span>{% translate "Total" %}</span><strong>{{ amounts.total|inr }}</strong></div>
+    <form class="pay" hx-post="{% url 'counter-pay' %}" hx-target="#order" hx-swap="outerHTML">
+      <div class="quick">
+        {% for note in quick_cash %}<button type="submit" name="received" value="{{ note|inr }}" class="note-btn">{{ note|inr }}</button>{% endfor %}
+      </div>
+      <div class="cash-row">
+        <label for="received" class="sr-only">{% translate "Cash received (₹, optional)" %}</label>
+        <input type="text" id="received" name="received" inputmode="decimal" autocomplete="off" data-key="F8" placeholder="{% translate 'Cash received (₹, optional)' %}">
+        <kbd class="in-field">F8</kbd>
+      </div>
+      <button type="submit" class="pay-btn">{% translate "Cash paid · Print" %}<span>{{ amounts.total|inr }}</span></button>
+    </form>
+    <button type="button" class="link-btn" hx-post="{% url 'counter-clear' %}" hx-target="#order" hx-swap="outerHTML" data-key="F9">{% translate "Clear order" %} <kbd>F9</kbd></button>
+  </div>
   {% endif %}
 </section>

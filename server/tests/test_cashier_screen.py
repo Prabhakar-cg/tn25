@@ -179,7 +179,7 @@ def test_billing_screen_shows_menu_and_switches_category(client, on_shift):
     assert "Tea" in body  # Drinks sorts first
     body = client.get("/counter/bill/", {"category": str(on_shift["dosa"].category_id)})
     body = body.content.decode()
-    assert "Dosa · Ghee" in body
+    assert "Dosa<em>Ghee</em>" in body
     assert "Idli" in body
     partial = client.get(
         "/counter/bill/", {"category": str(on_shift["drinks"].pk)}, HTTP_HX_REQUEST="true"
@@ -386,3 +386,10 @@ def test_bill_print_can_be_framed_by_the_billing_screen(client, on_shift):
     hx(client, "/counter/bill/pay/")
     response = client.get(f"/counter/bills/{Bill.objects.get().pk}/print/")
     assert response["X-Frame-Options"] == "SAMEORIGIN"
+
+
+def test_quick_cash_buttons_pay_with_a_note(client, on_shift):
+    body = hx(client, "/counter/bill/code/", {"code": "1*2"}).content.decode()  # ₹63
+    assert 'value="₹100.00"' in body and 'value="₹200.00"' in body
+    hx(client, "/counter/bill/pay/", {"received": "₹100.00"})
+    assert Payment.objects.get().change == 3700

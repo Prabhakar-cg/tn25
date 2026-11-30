@@ -1,12 +1,16 @@
-{% load i18n %}<header class="cashier-bar">
-  <strong>{{ desk.business.name }}</strong>
-  <span class="muted">{{ desk.counter.name }}</span>
-  {% if desk.cashier %}<span>{% translate "Cashier" %}: {{ desk.cashier.name }}</span>{% endif %}
-  {% if desk.shift %}<span class="muted">{% blocktranslate with day=desk.shift.business_day|date:"j M" %}Shift of {{ day }}{% endblocktranslate %}</span>{% endif %}
-  <nav>
-    <a href="{% url 'counter-billing' %}" data-key="F1">{% translate "Bill" %} <kbd>F1</kbd></a>
-    <a href="{% url 'counter-recent' %}" data-key="F4">{% translate "Bills this shift" %} <kbd>F4</kbd></a>
-    <a href="{% url 'counter-sold-out' %}" data-key="F6">{% translate "Sold out" %} <kbd>F6</kbd></a>
+{% load i18n %}<header class="appbar">
+  <a class="brand" href="{% url 'counter-billing' %}"><span class="mark" aria-hidden="true"></span><span><strong>{{ desk.business.name }}</strong><small>{{ desk.counter.name }}</small></span></a>
+  <div class="appbar-status" hx-get="{% url 'counter-status' %}" hx-trigger="every 5s" hx-swap="innerHTML">{% include "counter/_status.html" with config=desk.config %}</div>
+  <nav class="appbar-nav">
+    <a href="{% url 'counter-billing' %}" class="{% if active == 'bill' %}current{% endif %}" data-key="F1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6"/></svg>{% translate "Bill" %}<kbd>F1</kbd></a>
+    <a href="{% url 'counter-recent' %}" class="{% if active == 'recent' %}current{% endif %}" data-key="F4"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16 M4 12h16 M4 18h10"/></svg>{% translate "Bills this shift" %}<kbd>F4</kbd></a>
+    <a href="{% url 'counter-sold-out' %}" class="{% if active == 'sold_out' %}current{% endif %}" data-key="F6"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/></svg>{% translate "Sold out" %}<kbd>F6</kbd></a>
   </nav>
-  <form method="post" action="{% url 'counter-lock' %}" class="lock-form">{% csrf_token %}<button class="secondary" data-key="F12">{% translate "Lock" %} <kbd>F12</kbd></button></form>
+  {% if desk.cashier %}
+  <div class="who">
+    <span class="avatar">{{ desk.cashier.name|slice:":1"|upper }}</span>
+    <span><strong>{{ desk.cashier.name }}</strong>{% if desk.shift %}<small>{% blocktranslate with day=desk.shift.business_day|date:"j M" %}Shift of {{ day }}{% endblocktranslate %}</small>{% endif %}</span>
+    <form method="post" action="{% url 'counter-lock' %}">{% csrf_token %}<button class="ghost small" data-key="F12" title="{% translate 'Lock the screen' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>{% translate "Lock" %}<kbd>F12</kbd></button></form>
+  </div>
+  {% endif %}
 </header>

@@ -95,6 +95,11 @@ class CounterConfig(models.Model):
         return OutboxEntry.objects.filter(rejected_at__isnull=True).count()
 
     @property
+    def waiting_bills(self) -> int:
+        """Bills among the waiting records: what the cashier cares about."""
+        return OutboxEntry.objects.filter(rejected_at__isnull=True, model="billing.Bill").count()
+
+    @property
     def not_sendable(self) -> int:
         return OutboxEntry.objects.filter(rejected_at__isnull=False).count()
 

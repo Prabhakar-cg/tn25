@@ -1,13 +1,17 @@
 {% extends "counter/base.html" %}{% load i18n %}
 {% block title %}{% translate "Open shift" %}{% endblock %}
+{% block counter_class %} pos{% endblock %}
+{% block status_strip %}{% endblock %}
 {% block counter_body %}
 {% include "counter/_cashier_bar.html" %}
-<main>
-  <h1>{% translate "Open a shift" %}</h1>
-  <p class="muted">{% translate "Count the cash in the drawer before the first bill." %}</p>
-  <form method="post">{% csrf_token %}
-    {{ form.as_p }}
-    <button>{% translate "Open shift" %}</button>
-  </form>
+<main class="center-stage">
+  <section class="card narrow">
+    <h1>{% translate "Open a shift" %}</h1>
+    <p class="muted">{% translate "Count the cash in the drawer before the first bill." %}</p>
+    <form method="post">{% csrf_token %}
+      {{ form.as_p }}
+      <button class="primary block">{% translate "Open shift" %}</button>
+    </form>
+  </section>
 </main>
 {% endblock %}
