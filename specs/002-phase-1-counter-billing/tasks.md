@@ -117,17 +117,17 @@ dashboard totals (M6).
   rate, composition scheme (no GST), CGST/SGST split, totals in paise with no rounding.
   Property tests (Hypothesis): totals equal the sum of lines, CGST + SGST equals line GST,
   inclusive prices never change the amount the guest pays
-- [ ] T211 [P] `billing` app models (counter-owned, UUIDv7, `business_id`, device
+- [x] T211 [P] `billing` app models (counter-owned, UUIDv7, `business_id`, device
   `created_at`): Shift (opened by, opening cash, status), Order and OrderLine (frozen name,
   variant, price, GST rate, packing charge at the time of adding), Bill and BillLine (frozen
   copies, number, type, cashier, shift, totals), Payment (cash received, change), NumberSeries
   (counter, kind, financial year, last number). Bills have no update or delete path: model and
   database guards, with tests
-- [ ] T212 Bill issue service: one SQLite `BEGIN IMMEDIATE` transaction takes the next number,
+- [x] T212 Bill issue service: one SQLite `BEGIN IMMEDIATE` transaction takes the next number,
   writes Bill, lines, Payment and the outbox entries, so a bill is either whole with its number
   or absent. Financial year change on 1 April starts a new series. Tests: concurrent issue,
   1 April midnight, clock moved backwards
-- [ ] T213 Power-cut test (SC-006): a subprocess issues bills in a loop and is killed at random
+- [x] T213 Power-cut test (SC-006): a subprocess issues bills in a loop and is killed at random
   points 100 times; afterwards numbers have no gaps or repeats and every bill is complete
 
 ### Cashier screen (US3)

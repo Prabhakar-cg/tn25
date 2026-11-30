@@ -1,0 +1,231 @@
+"""Shifts, orders, bills and payments: created at the counter, pushed to the server (US3, US6).
+
+Everything here is counter-owned (plan "Data ownership"): the row is made on the counter with a
+UUIDv7 key and the device's time, and the server stores it as received. Bills copy the names,
+prices and tax rates they were issued with, so later menu changes never alter them (FR-009).
+Issued bills, their lines and payments are never changed or deleted (Principle III).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from django.db import models
+from django.utils.translation import gettext_lazy as _
+
+from tn25.billing import calc
+from tn25.core.models import BusinessOwned
+
+
+class Immutable(models.Model):
+    """Rows that may be inserted once and never updated or deleted."""
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        if not self._state.adding:
+            raise TypeError(f"{type(self).__name__} rows are never changed after they are made")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
+        raise TypeError(f"{type(self).__name__} rows are never deleted")
+
+
+class BillType(models.TextChoices):
+    GENERAL = calc.GENERAL, _("General")
+    PARCEL = calc.PARCEL, _("Parcel")
+    TABLE = calc.TABLE, _("Table")
+
+
+class Shift(BusinessOwned):
+    """A cashier's time at the counter, from opening cash to the cash count (FR-027, FR-028)."""
+
+    class Status(models.TextChoices):
+        OPEN = "open", _("Open")
+        CLOSED = "closed", _("Closed")
+
+    counter = models.ForeignKey("business.Counter", on_delete=models.PROTECT, related_name="+")
+    business_day = models.DateField(_("business day"))
+    opened_by = models.ForeignKey("business.Staff", on_delete=models.PROTECT, related_name="+")
+    opening_cash = models.BigIntegerField(_("opening cash (paise)"))
+    status = models.CharField(max_length=10, choices=Status, default=Status.OPEN)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.ForeignKey(
+        "business.Staff", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["counter"],
+                condition=models.Q(status="open"),
+                name="shift_one_open_per_counter",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(opening_cash__gte=0), name="shift_opening_cash_not_negative"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.business_day} {self.get_status_display()}"
+
+
+class Order(BusinessOwned):
+    """An open ticket before it becomes a bill. Lines keep the price at the time they were added."""
+
+    class Status(models.TextChoices):
+        OPEN = "open", _("Open")
+        BILLED = "billed", _("Billed")
+        DISCARDED = "discarded", _("Discarded")
+
+    counter = models.ForeignKey("business.Counter", on_delete=models.PROTECT, related_name="+")
+    bill_type = models.CharField(max_length=10, choices=BillType, default=BillType.GENERAL)
+    table = models.ForeignKey(
+        "seating.Table", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    status = models.CharField(max_length=10, choices=Status, default=Status.OPEN)
+    created_by = models.ForeignKey("business.Staff", on_delete=models.PROTECT, related_name="+")
+
+    def __str__(self) -> str:
+        return f"{self.get_bill_type_display()} {self.get_status_display()}"
+
+
+class OrderLine(BusinessOwned):
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="lines")
+    item = models.ForeignKey("menu.MenuItem", on_delete=models.PROTECT, related_name="+")
+    variant = models.ForeignKey(
+        "menu.Variant", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    name = models.CharField(max_length=120)
+    unit_price = models.BigIntegerField()
+    price_includes_gst = models.BooleanField(default=False)
+    gst_rate_bp = models.PositiveIntegerField()
+    hsn_sac = models.CharField(max_length=8, blank=True)
+    packing_charge = models.BigIntegerField(default=0)
+    quantity = models.PositiveIntegerField(default=1)
+    note = models.CharField(_("kitchen note"), max_length=120, blank=True)
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["position", "created_at"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(quantity__gte=1), name="orderline_qty_min_1")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.quantity} x {self.name}"
+
+    def as_input(self) -> calc.LineInput:
+        return calc.LineInput(
+            name=self.name,
+            unit_price=self.unit_price,
+            quantity=self.quantity,
+            gst_rate_bp=self.gst_rate_bp,
+            price_includes_gst=self.price_includes_gst,
+            packing_charge=self.packing_charge,
+            hsn_sac=self.hsn_sac,
+        )
+
+
+class NumberSeries(BusinessOwned):
+    """Last number used per counter, kind and financial year (plan "Bill numbering")."""
+
+    class Kind(models.TextChoices):
+        BILL = "bill", _("Bill")
+        CREDIT_NOTE = "credit", _("Credit note")
+
+    counter = models.ForeignKey("business.Counter", on_delete=models.PROTECT, related_name="+")
+    kind = models.CharField(max_length=10, choices=Kind)
+    financial_year = models.PositiveIntegerField()
+    last = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["counter", "kind", "financial_year"], name="numberseries_unique"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.kind} {self.financial_year}: {self.last}"
+
+
+class Bill(Immutable, BusinessOwned):
+    """An issued bill: a GST tax invoice. Its own copy of every name, price and tax amount."""
+
+    counter = models.ForeignKey("business.Counter", on_delete=models.PROTECT, related_name="+")
+    shift = models.ForeignKey(Shift, on_delete=models.PROTECT, related_name="bills")
+    order = models.OneToOneField(Order, on_delete=models.PROTECT, related_name="bill")
+    cashier = models.ForeignKey("business.Staff", on_delete=models.PROTECT, related_name="+")
+    number = models.CharField(_("bill number"), max_length=16)
+    financial_year = models.PositiveIntegerField()
+    sequence = models.PositiveIntegerField()
+    bill_type = models.CharField(max_length=10, choices=BillType)
+    table_name = models.CharField(max_length=40, blank=True)
+    business_day = models.DateField()
+    composition = models.BooleanField(default=False)
+    taxable = models.BigIntegerField()
+    cgst = models.BigIntegerField()
+    sgst = models.BigIntegerField()
+    total = models.BigIntegerField()
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["business", "number"], name="bill_number_unique"),
+            models.UniqueConstraint(
+                fields=["counter", "financial_year", "sequence"], name="bill_sequence_unique"
+            ),
+        ]
+        indexes = [models.Index(fields=["business", "business_day"])]
+
+    def __str__(self) -> str:
+        return self.number
+
+
+class BillLine(Immutable, BusinessOwned):
+    bill = models.ForeignKey(Bill, on_delete=models.PROTECT, related_name="lines")
+    position = models.PositiveIntegerField()
+    item = models.ForeignKey(
+        "menu.MenuItem", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    variant = models.ForeignKey(
+        "menu.Variant", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    name = models.CharField(max_length=120)
+    is_packing = models.BooleanField(default=False)
+    quantity = models.PositiveIntegerField()
+    unit_price = models.BigIntegerField()
+    gst_rate_bp = models.PositiveIntegerField()
+    hsn_sac = models.CharField(max_length=8, blank=True)
+    taxable = models.BigIntegerField()
+    cgst = models.BigIntegerField()
+    sgst = models.BigIntegerField()
+    total = models.BigIntegerField()
+    note = models.CharField(max_length=120, blank=True)
+
+    class Meta:
+        ordering = ["position"]
+        constraints = [
+            models.UniqueConstraint(fields=["bill", "position"], name="billline_position_unique")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.quantity} x {self.name}"
+
+
+class Payment(Immutable, BusinessOwned):
+    """Cash paid for a bill (more methods in phase 2). ``received`` and ``change`` are optional."""
+
+    class Method(models.TextChoices):
+        CASH = "cash", _("Cash")
+
+    bill = models.ForeignKey(Bill, on_delete=models.PROTECT, related_name="payments")
+    method = models.CharField(max_length=10, choices=Method, default=Method.CASH)
+    amount = models.BigIntegerField()
+    received = models.BigIntegerField(null=True, blank=True)
+    change = models.BigIntegerField(null=True, blank=True)
+
+    def __str__(self) -> str:
+        return f"{self.method} {self.amount}"

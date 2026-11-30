@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     "tn25.menu",
     "tn25.seating",
     "tn25.audit",
+    "tn25.billing",
     "tn25.sync",
     "tn25.dashboard",
     "tn25.counter",
@@ -110,8 +111,10 @@ if IS_COUNTER:
             "NAME": DATA_DIR / "counter.sqlite3",
             # Two processes share this file (web screen and sync worker): wait for each other's
             # writes instead of failing, and take the write lock at the start of a transaction.
+            # synchronous=FULL: a committed bill survives a power cut, so a printed number is
+            # never handed out again (SC-006).
             "OPTIONS": {
-                "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;",
+                "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;",
                 "timeout": 20,
                 "transaction_mode": "IMMEDIATE",
             },
