@@ -13,6 +13,7 @@ _REMOVE = [
     re.compile(r"\bTn25\b"),  # product name, not translated
     re.compile(r"{%\s*comment\s*%}.*?{%\s*endcomment\s*%}", re.S),
     re.compile(r"<(script|style)\b.*?</\1>", re.S | re.I),
+    re.compile(r"<kbd>F\d{1,2}</kbd>"),  # keyboard key names, the same in every language
     re.compile(r"{#.*?#}", re.S),
     re.compile(r"{%.*?%}", re.S),
     re.compile(r"{{.*?}}", re.S),

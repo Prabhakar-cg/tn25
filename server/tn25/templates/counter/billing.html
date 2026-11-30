@@ -1,0 +1,47 @@
+{% extends "counter/base.html" %}{% load i18n tn25 %}
+{% block title %}{% translate "Bill" %} · {{ desk.business.name }}{% endblock %}
+{% block counter_body %}
+{% include "counter/_cashier_bar.html" %}
+{% if printed %}
+<div class="notice ok-note" id="printed">
+  {% blocktranslate with number=printed.number total=printed.total|inr %}Bill {{ number }} saved: {{ total }}.{% endblocktranslate %}
+  {% if change %}<strong class="change">{% blocktranslate with change=change|inr %}Give change {{ change }}{% endblocktranslate %}</strong>{% endif %}
+  <button type="button" class="secondary" onclick="tn25Print()">{% translate "Print again" %}</button>
+</div>
+<iframe id="print-frame" class="print-frame" title="{% translate 'Bill to print' %}" src="{% url 'counter-bill-print' printed.pk %}?auto=1"></iframe>
+{% endif %}
+<div class="billing-layout">
+  <div>
+    <form class="code-box" hx-post="{% url 'counter-code' %}" hx-target="#order" hx-swap="outerHTML" hx-on::after-request="this.reset(); this.code.focus()">
+      <label for="code">{% translate "Item code or name (12, 12*3)" %}</label>
+      <input type="text" id="code" name="code" autocomplete="off" autofocus>
+    </form>
+    {% include "counter/_menu.html" %}
+  </div>
+  {% include "counter/_order.html" %}
+</div>
+<script>
+  function tn25Print() {
+    var frame = document.getElementById("print-frame");
+    if (frame) { frame.contentWindow.focus(); frame.contentWindow.print(); }
+  }
+  // Keep the code box focused so the cashier can always type a code, unless they are
+  // typing somewhere else (cash received, a kitchen note).
+  function tn25Focus() {
+    var active = document.activeElement;
+    var typing = active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
+    if (!typing || !document.body.contains(active)) { document.getElementById("code").focus(); }
+  }
+  document.body.addEventListener("htmx:afterSettle", tn25Focus);
+  document.addEventListener("keydown", function (event) {
+    var target = document.querySelector('[data-key="' + event.key + '"]');
+    if (!target) { return; }
+    event.preventDefault();
+    if (target.tagName === "INPUT") { target.focus(); }
+    else { target.click(); }
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") { document.getElementById("code").focus(); }
+  });
+</script>
+{% endblock %}

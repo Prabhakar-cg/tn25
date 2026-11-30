@@ -1,0 +1,55 @@
+{% load i18n tn25 %}<section id="order" class="order">
+  <div class="type-switch">
+    {% for value, label, key in bill_types %}
+    <button type="button" class="{% if bill_type == value %}active{% else %}secondary{% endif %}" hx-post="{% url 'counter-bill-type' %}" hx-vals='{"type": "{{ value }}"}' hx-target="#order" hx-swap="outerHTML" data-key="{{ key }}">{{ label }} <kbd>{{ key }}</kbd></button>
+    {% endfor %}
+  </div>
+  {% if error %}<p class="notice bad" role="alert">{{ error }}</p>{% endif %}
+  {% if matches %}
+  <div class="matches">
+    <p class="muted">{% translate "Did you mean:" %}</p>
+    {% for button in matches %}
+    <button type="button" class="secondary" {% if button.sold_out %}disabled{% endif %} hx-post="{% url 'counter-add' %}" hx-vals='{"item": "{{ button.item.pk }}"{% if button.variant %}, "variant": "{{ button.variant.pk }}"{% endif %}}' hx-target="#order" hx-swap="outerHTML">{{ button.name }} <span class="muted">{{ button.code }}</span></button>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <table class="order-lines">
+    {% for row in rows %}
+    <tr>
+      <td class="qty">
+        <button type="button" class="mini secondary" hx-post="{% url 'counter-line' row.line.pk %}" hx-vals='{"action": "minus"}' hx-target="#order" hx-swap="outerHTML" aria-label="{% translate 'One less' %}">−</button>
+        <span>{{ row.line.quantity }}</span>
+        <button type="button" class="mini secondary" hx-post="{% url 'counter-line' row.line.pk %}" hx-vals='{"action": "plus"}' hx-target="#order" hx-swap="outerHTML" aria-label="{% translate 'One more' %}">+</button>
+      </td>
+      <td>{{ row.line.name }}
+        <details class="note"><summary class="muted">{% if row.line.note %}{{ row.line.note }}{% else %}{% translate "note" %}{% endif %}</summary>
+          <form hx-post="{% url 'counter-line' row.line.pk %}" hx-target="#order" hx-swap="outerHTML"><input type="hidden" name="action" value="note"><input type="text" name="note" value="{{ row.line.note }}" maxlength="120"><button class="mini">{% translate "Save" %}</button></form>
+        </details>
+        {% if row.packing %}<div class="muted">{{ row.packing_name }} {{ row.packing|inr }}</div>{% endif %}
+      </td>
+      <td class="num">{{ row.value|inr }}</td>
+      <td><button type="button" class="mini secondary" hx-post="{% url 'counter-line' row.line.pk %}" hx-vals='{"action": "remove"}' hx-target="#order" hx-swap="outerHTML" aria-label="{% translate 'Remove' %}">×</button></td>
+    </tr>
+    {% empty %}
+    <tr><td class="muted">{% translate "Type an item code or tap an item." %}</td></tr>
+    {% endfor %}
+  </table>
+  {% if rows %}
+  <dl class="totals">
+    {% if not desk.business.gst_scheme == "composition" %}
+    <dt>{% translate "Taxable" %}</dt><dd>{{ amounts.taxable|inr }}</dd>
+    <dt>{% translate "CGST" %}</dt><dd>{{ amounts.cgst|inr }}</dd>
+    <dt>{% translate "SGST" %}</dt><dd>{{ amounts.sgst|inr }}</dd>
+    {% endif %}
+    <dt class="grand">{% translate "Total" %}</dt><dd class="grand">{{ amounts.total|inr }}</dd>
+  </dl>
+  <form class="pay" hx-post="{% url 'counter-pay' %}" hx-target="#order" hx-swap="outerHTML">
+    <label for="received">{% translate "Cash received (₹, optional)" %} <kbd>F8</kbd></label>
+    <div class="inline-row">
+      <input type="text" id="received" name="received" inputmode="decimal" autocomplete="off" data-key="F8">
+      <button class="pay-btn">{% translate "Cash paid · Print" %}</button>
+    </div>
+  </form>
+  <button type="button" class="secondary" hx-post="{% url 'counter-clear' %}" hx-target="#order" hx-swap="outerHTML" data-key="F9">{% translate "Clear order" %} <kbd>F9</kbd></button>
+  {% endif %}
+</section>

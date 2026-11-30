@@ -1,6 +1,6 @@
-"""Cashier screen (counter mode): pairing, offline menu and sync status (US2).
+"""Counter mode: pairing and sync status (US2). Billing screens are in ``billing_views``.
 
-Billing arrives in M2. Nothing here waits for the network except the pairing steps, which
+Nothing here waits for the network except the pairing steps, which
 the owner runs once.
 """
 
@@ -18,11 +18,9 @@ from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.decorators.http import require_POST
 
-from tn25.business.models import Business, Counter
 from tn25.counter.client import SyncError, fetch_ca
 from tn25.counter.models import CounterConfig
 from tn25.counter.sync import complete_pairing, pull
-from tn25.menu.models import Category
 from tn25.sync.api import ca_fingerprint
 
 
@@ -56,45 +54,9 @@ class CodeForm(forms.Form):
 @counter_view
 def home(request: HttpRequest) -> HttpResponse:
     config = CounterConfig.load()
-    business_id, counter_id = config.business_id, config.counter_id
-    if business_id is None or counter_id is None or not config.first_pull_done:
+    if not (config.is_paired and config.first_pull_done):
         return redirect("counter-pair")
-    business = Business.objects.filter(pk=business_id).first()
-    counter = Counter.objects.filter(pk=counter_id).first()
-    categories = list(
-        Category.objects.filter(business_id=business_id, hidden=False).prefetch_related(
-            "items__variants"
-        )
-    )
-    selected = request.GET.get("category")
-    current = next((c for c in categories if str(c.pk) == selected), None) or (
-        categories[0] if categories else None
-    )
-    buttons: list[dict[str, Any]] = []
-    if current is not None:
-        for item in current.items.all():
-            if item.hidden:
-                continue
-            variants = [v for v in item.variants.all() if not v.hidden]
-            if variants:
-                buttons.extend(
-                    {"name": f"{item.name} · {v.name}", "code": v.code, "price": v.price}
-                    for v in variants
-                )
-            else:
-                buttons.append({"name": item.name, "code": item.code, "price": item.price})
-    return render(
-        request,
-        "counter/home.html",
-        {
-            "config": config,
-            "business": business,
-            "counter": counter,
-            "categories": categories,
-            "current": current,
-            "buttons": buttons,
-        },
-    )
+    return redirect("counter-billing")
 
 
 @counter_view

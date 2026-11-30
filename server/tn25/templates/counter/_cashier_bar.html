@@ -1,0 +1,12 @@
+{% load i18n %}<header class="cashier-bar">
+  <strong>{{ desk.business.name }}</strong>
+  <span class="muted">{{ desk.counter.name }}</span>
+  {% if desk.cashier %}<span>{% translate "Cashier" %}: {{ desk.cashier.name }}</span>{% endif %}
+  {% if desk.shift %}<span class="muted">{% blocktranslate with day=desk.shift.business_day|date:"j M" %}Shift of {{ day }}{% endblocktranslate %}</span>{% endif %}
+  <nav>
+    <a href="{% url 'counter-billing' %}" data-key="F1">{% translate "Bill" %} <kbd>F1</kbd></a>
+    <a href="{% url 'counter-recent' %}" data-key="F4">{% translate "Bills this shift" %} <kbd>F4</kbd></a>
+    <a href="{% url 'counter-sold-out' %}" data-key="F6">{% translate "Sold out" %} <kbd>F6</kbd></a>
+  </nav>
+  <form method="post" action="{% url 'counter-lock' %}" class="lock-form">{% csrf_token %}<button class="secondary" data-key="F12">{% translate "Lock" %} <kbd>F12</kbd></button></form>
+</header>

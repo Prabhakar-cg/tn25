@@ -1,0 +1,134 @@
+"""Who is at the counter: PIN login, idle lock and the open shift (T220, T221).
+
+The cashier taps their name and types their PIN, offline, against the synced PIN hash. Five
+wrong PINs in a row lock PIN entry on this counter for five minutes. After the business's idle
+minutes the screen locks; any cashier's PIN unlocks it and becomes the cashier from then on.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import timedelta
+from functools import wraps
+from typing import Any
+
+from django.http import HttpRequest, HttpResponse
+from django.shortcuts import redirect
+from django.utils import timezone
+
+from tn25.audit import log as audit
+from tn25.billing.models import Shift
+from tn25.business.models import Business, Counter, Staff
+from tn25.counter.models import CounterConfig
+
+MAX_PIN_FAILURES = 5
+PIN_LOCK = timedelta(minutes=5)
+SESSION_CASHIER = "cashier_id"
+SESSION_SEEN = "cashier_seen"
+
+
+class Desk:
+    """What a cashier view needs: config, business, counter, cashier and the open shift."""
+
+    def __init__(
+        self, config: CounterConfig, business: Business, counter: Counter, cashier: Staff | None
+    ) -> None:
+        self.config = config
+        self.business = business
+        self.counter = counter
+        self.cashier = cashier
+        self.shift = Shift.objects.filter(counter=self.counter, status=Shift.Status.OPEN).first()
+
+
+def paired(config: CounterConfig) -> tuple[Business, Counter] | None:
+    """This counter's business and counter rows, or None until pairing and first pull finish."""
+    if not (config.is_paired and config.first_pull_done):
+        return None
+    if config.business_id is None or config.counter_id is None:
+        return None
+    return (
+        Business.objects.get(pk=config.business_id),
+        Counter.objects.get(pk=config.counter_id),
+    )
+
+
+def pin_locked(config: CounterConfig) -> bool:
+    return config.pin_locked_until is not None and config.pin_locked_until > timezone.now()
+
+
+def try_pin(config: CounterConfig, counter: Counter, staff: Staff, pin: str) -> bool:
+    """Check a PIN, counting failures. Returns False while PIN entry is locked."""
+    if pin_locked(config):
+        return False
+    if staff.check_pin(pin):
+        config.pin_failures = 0
+        config.pin_locked_until = None
+        config.save(update_fields=["pin_failures", "pin_locked_until"])
+        return True
+    config.pin_failures += 1
+    fields = ["pin_failures"]
+    if config.pin_failures >= MAX_PIN_FAILURES:
+        config.pin_failures = 0
+        config.pin_locked_until = timezone.now() + PIN_LOCK
+        fields.append("pin_locked_until")
+        audit.record(counter.business_id, "pin.locked", staff, staff=staff, counter=counter)
+    config.save(update_fields=fields)
+    return False
+
+
+def sign_in(request: HttpRequest, staff: Staff) -> None:
+    request.session[SESSION_CASHIER] = str(staff.pk)
+    request.session[SESSION_SEEN] = timezone.now().timestamp()
+
+
+def sign_out(request: HttpRequest) -> None:
+    request.session.pop(SESSION_CASHIER, None)
+    request.session.pop(SESSION_SEEN, None)
+
+
+def current_cashier(request: HttpRequest, business: Business) -> Staff | None:
+    """The signed-in cashier, or None if nobody is signed in or the screen has idled out."""
+    staff_id = request.session.get(SESSION_CASHIER)
+    seen = request.session.get(SESSION_SEEN)
+    if not staff_id or seen is None:
+        return None
+    if timezone.now().timestamp() - float(seen) > business.idle_lock_minutes * 60:
+        return None
+    return Staff.objects.filter(pk=staff_id, business_id=business.pk, hidden=False).first()
+
+
+def cashier_view(
+    *, needs_shift: bool = True
+) -> Callable[[Callable[..., HttpResponse]], Callable[..., HttpResponse]]:
+    """Paired counter, a signed-in cashier and (unless told otherwise) an open shift."""
+
+    def decorate(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
+        @wraps(view)
+        def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+            config = CounterConfig.load()
+            rows = paired(config)
+            if rows is None:
+                return redirect("counter-pair")
+            business, counter = rows
+            cashier = current_cashier(request, business)
+            if cashier is None:
+                return _to(request, "counter-login")
+            request.session[SESSION_SEEN] = timezone.now().timestamp()
+            desk = Desk(config, business, counter, cashier)
+            if needs_shift and desk.shift is None:
+                return _to(request, "counter-shift-open")
+            return view(request, desk, *args, **kwargs)
+
+        return wrapper
+
+    return decorate
+
+
+def _to(request: HttpRequest, name: str) -> HttpResponse:
+    """Redirect, telling htmx to load the whole page rather than swap a fragment."""
+    response = redirect(name)
+    if request.headers.get("HX-Request"):
+        hx = HttpResponse(status=204)
+        hx["HX-Redirect"] = response["Location"]
+        return hx
+    return response

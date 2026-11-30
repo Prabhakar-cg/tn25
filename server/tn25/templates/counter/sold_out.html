@@ -1,0 +1,32 @@
+{% extends "counter/base.html" %}{% load i18n tn25 %}
+{% block title %}{% translate "Sold out" %}{% endblock %}
+{% block counter_body %}
+{% include "counter/_cashier_bar.html" %}
+<main>
+  <h1>{% translate "Sold out" %}</h1>
+  <p class="muted">{% translate "Sold out today comes back by itself on the next business day. Off until switched back stays off." %}</p>
+  {% for category, buttons in rows %}
+  <h2>{{ category.name }}</h2>
+  <table class="list">
+    {% for button in buttons %}
+    <tr class="{% if button.sold_out %}hidden-row{% endif %}">
+      <td>{{ button.name }} <span class="muted">{{ button.code }}</span></td>
+      <td>{% if button.sold_out %}<strong>{% translate "Sold out" %}</strong>{% else %}{% translate "Available" %}{% endif %}</td>
+      <td>
+        <form method="post" class="inline-row">{% csrf_token %}
+          <input type="hidden" name="item" value="{{ button.item.pk }}">
+          {% if button.variant %}<input type="hidden" name="variant" value="{{ button.variant.pk }}">{% endif %}
+          {% if button.sold_out %}
+          <button name="state" value="on">{% translate "Make available" %}</button>
+          {% else %}
+          <button name="state" value="today" class="secondary">{% translate "Sold out today" %}</button>
+          <button name="state" value="held" class="secondary">{% translate "Off until switched back" %}</button>
+          {% endif %}
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endfor %}
+</main>
+{% endblock %}

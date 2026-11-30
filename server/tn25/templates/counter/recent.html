@@ -1,0 +1,17 @@
+{% extends "counter/base.html" %}{% load i18n tn25 %}
+{% block title %}{% translate "Bills this shift" %}{% endblock %}
+{% block counter_body %}
+{% include "counter/_cashier_bar.html" %}
+<main>
+  <h1>{% translate "Bills this shift" %}</h1>
+  <table class="list">
+    <tr><th>{% translate "Bill" %}</th><th>{% translate "Time" %}</th><th>{% translate "Type" %}</th><th class="num">{% translate "Total" %}</th><th></th></tr>
+    {% for bill in bills %}
+    <tr><td>{{ bill.number }}</td><td>{{ bill.created_at|date:"H:i" }}</td><td>{{ bill.get_bill_type_display }}</td><td class="num">{{ bill.total|inr }}</td>
+      <td><a href="{% url 'counter-billing' %}?print={{ bill.pk }}">{% translate "Print again" %}</a></td></tr>
+    {% empty %}
+    <tr><td colspan="5" class="muted">{% translate "No bills in this shift yet." %}</td></tr>
+    {% endfor %}
+  </table>
+</main>
+{% endblock %}

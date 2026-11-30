@@ -229,3 +229,46 @@ class Payment(Immutable, BusinessOwned):
 
     def __str__(self) -> str:
         return f"{self.method} {self.amount}"
+
+
+class SoldOutSwitch(Immutable, BusinessOwned):
+    """One press of the sold-out switch at the counter (FR-013). The latest press wins.
+
+    ``today`` is sold out until the next business day; ``held`` stays off until switched back;
+    ``on`` makes the item available again. Each press is kept, so the switches are their own
+    audit trail and sync to the server like bills.
+    """
+
+    class State(models.TextChoices):
+        TODAY = "today", _("Sold out today")
+        HELD = "held", _("Off until switched back")
+        ON = "on", _("Available")
+
+    counter = models.ForeignKey("business.Counter", on_delete=models.PROTECT, related_name="+")
+    item = models.ForeignKey("menu.MenuItem", on_delete=models.PROTECT, related_name="+")
+    variant = models.ForeignKey(
+        "menu.Variant", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    state = models.CharField(max_length=10, choices=State)
+    business_day = models.DateField()
+    staff = models.ForeignKey("business.Staff", on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.item_id}/{self.variant_id}: {self.state}"
+
+
+def sold_out_keys(business_id: Any, day: Any) -> set[tuple[Any, Any]]:
+    """``(item_id, variant_id)`` pairs that are off on ``day`` (variant_id None for the item)."""
+    latest: dict[tuple[Any, Any], SoldOutSwitch] = {}
+    switches = SoldOutSwitch.objects.filter(business_id=business_id).order_by("created_at", "id")
+    for switch in switches.only("item_id", "variant_id", "state", "business_day"):
+        latest[(switch.item_id, switch.variant_id)] = switch
+    return {
+        key
+        for key, switch in latest.items()
+        if switch.state == SoldOutSwitch.State.HELD
+        or (switch.state == SoldOutSwitch.State.TODAY and switch.business_day == day)
+    }

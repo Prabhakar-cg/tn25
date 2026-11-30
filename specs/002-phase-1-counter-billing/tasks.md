@@ -132,12 +132,12 @@ dashboard totals (M6).
 
 ### Cashier screen (US3)
 
-- [ ] T220 [US3] Cashier PIN login at the counter, offline, against synced PIN hashes; 5 wrong
+- [x] T220 [US3] Cashier PIN login at the counter, offline, against synced PIN hashes; 5 wrong
   tries lock PIN entry for 5 minutes; idle lock after the business's minutes (default 5);
   unlock with any cashier's PIN switches the user. Audited. Tests
-- [ ] T221 [US3] Open shift: billing blocked until a shift is open with an opening cash amount;
+- [x] T221 [US3] Open shift: billing blocked until a shift is open with an opening cash amount;
   one open shift per counter; the shift belongs to the business day it opened in. Tests
-- [ ] T222 [US3] Billing screen (HTMX): General or Parcel; category tabs and item buttons (one
+- [x] T222 [US3] Billing screen (HTMX): General or Parcel; category tabs and item buttons (one
   per variant); always-focused code box with `*n` quantity; search by short name or name;
   tap adds 1 or increases quantity; remove or change quantity before issue without a PIN;
   sold-out and hidden items greyed and refused; kitchen note per line. Keyboard: F-keys for
@@ -145,18 +145,21 @@ dashboard totals (M6).
 - [ ] T223 [US3] Sold-out switch at the counter: "sold out today" (resets at the next business
   day) and "off until switched back"; works offline, audited, pushed to the server; the
   server shows it on the owner menu page
-- [ ] T224 [US3] Pay cash: optional amount received shows change; confirm issues the bill
+- [x] T224 [US3] Pay cash: optional amount received shows change; confirm issues the bill
   (T212), then queues the print; the screen is ready for the next bill without waiting for the
   printer
-- [ ] T225 [US3] Bill print (page mode for M2): bill layout per FR-032 (business, GSTIN, FSSAI,
+- [x] T225 [US3] Bill print (page mode for M2): bill layout per FR-032 (business, GSTIN, FSSAI,
   number, date, type, cashier, lines, taxable value, CGST/SGST by rate, total, footer; PARCEL
   marked; packing charge line), 80 mm and 58 mm widths, long names wrapped. Decided
   2026-11-30: in M2 the bill prints from the counter window to the Windows default printer
   (browser print), after the bill is saved; the screen is free for the next bill straight
   away. Background printing by the worker comes with ESC/POS in M5
-- [ ] T226 [US3] Recent bills list for the current shift on the counter (number, time, type,
+- [x] T226 [US3] Recent bills list for the current shift on the counter (number, time, type,
   total, print status) with Print again for the current shift only (earlier shifts need the
-  owner PIN, M4)
+  owner PIN, M4). Print status arrives with the print queue in M5: the browser print dialog
+  does not report whether the page came out
+- Counter side of T223 done (switches, greying, refusal, an append-only row per press); push
+  and the owner menu page wait for T230
 
 ### Push sync (US2)
 

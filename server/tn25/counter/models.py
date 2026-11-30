@@ -29,6 +29,13 @@ class CounterConfig(models.Model):
     clock_drift_seconds = models.IntegerField(null=True, blank=True)
     sync_requested = models.BooleanField(default=False)
 
+    # Cashier PIN entry: 5 wrong tries lock it for 5 minutes (plan "Security").
+    pin_failures = models.PositiveSmallIntegerField(default=0)
+    pin_locked_until = models.DateTimeField(null=True, blank=True)
+    paper_width_mm = models.PositiveSmallIntegerField(
+        default=80, choices=[(80, "80 mm"), (58, "58 mm")]
+    )
+
     pull_interval_seconds = models.PositiveIntegerField(default=60)
     clock_warn_seconds = models.PositiveIntegerField(default=5 * 60)
     clock_block_seconds = models.PositiveIntegerField(default=60 * 60)
