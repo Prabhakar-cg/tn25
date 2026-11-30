@@ -37,7 +37,13 @@ $UvSha256 = 'acfde570451cfdb8689fa159a138ee805ba4e241c466432750302c86254b0984'
 $WinSwVersion = 'v2.12.0'
 $WinSwUrl = "https://github.com/winsw/winsw/releases/download/$WinSwVersion/WinSW-x64.exe"
 $WinSwSha256 = '05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da'
-$PythonVersion = '3.12'
+# Python from python.org: its programs are signed by the Python Software Foundation, so
+# Smart App Control and App Control (WDAC) allow them. uv's own Python builds are not signed
+# and get blocked on some PCs.
+$PythonVersion = '3.12.10'
+$PythonUrl = "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-amd64.exe"
+$PythonSha256 = '67b5635e80ea51072b87941312d00ec8927c4db9ba18938f7ad2d27b328b95fb'
+$PythonSigner = 'CN=Python Software Foundation,*'
 $ServiceId = 'Tn25Counter'
 $WorkerId = 'Tn25CounterWorker'
 
@@ -48,6 +54,9 @@ $ServiceExe = Join-Path $BinDir 'tn25-counter.exe'
 $ServiceXml = Join-Path $BinDir 'tn25-counter.xml'
 $WorkerExe = Join-Path $BinDir 'tn25-counter-worker.exe'
 $WorkerXml = Join-Path $BinDir 'tn25-counter-worker.xml'
+$PythonDir = Join-Path $InstallDir 'python-org'
+$VenvDir = Join-Path $AppDir '.venv'
+$SitePackages = Join-Path $VenvDir 'Lib\site-packages'
 $EnvFile = Join-Path $DataDir 'counter.env'
 $Url = "http://127.0.0.1:$Port/"
 
@@ -66,6 +75,29 @@ function Get-VerifiedFile([string]$Uri, [string]$Sha256, [string]$OutFile) {
         throw "Checksum mismatch for $Uri (expected $Sha256, got $actual). Install stopped."
     }
     Move-Item -LiteralPath $tmp -Destination $OutFile -Force
+}
+
+function Test-PsfSignature([string]$Path) {
+    $sig = Get-AuthenticodeSignature -LiteralPath $Path
+    return ($sig.Status -eq 'Valid' -and $sig.SignerCertificate.Subject -like $PythonSigner)
+}
+
+function Find-SignedPython {
+    # Our own copy first; otherwise the same version already installed for all users (the
+    # python.org installer then repairs that one instead of installing a second copy).
+    $candidates = @(Join-Path $PythonDir 'python.exe')
+    $key = 'HKLM:\SOFTWARE\Python\PythonCore\' + ($PythonVersion -replace '^(\d+\.\d+).*', '$1') + '\InstallPath'
+    $registered = Get-ItemProperty -Path $key -ErrorAction SilentlyContinue
+    if ($registered -and $registered.PSObject.Properties['ExecutablePath']) { $candidates += $registered.ExecutablePath }
+    $minor = $PythonVersion -replace '^(\d+\.\d+).*', '$1'
+    foreach ($exe in $candidates) {
+        if (-not (Test-Path $exe) -or -not (Test-PsfSignature $exe)) { continue }
+        try { $version = "$(& $exe -c 'import platform; print(platform.python_version())')".Trim() }
+        catch { continue }   # blocked or broken: try the next one
+        # Any signed release of the same minor version will do (a newer one may already be there).
+        if ($LASTEXITCODE -eq 0 -and $version -like "$minor.*") { return $exe }
+    }
+    return $null
 }
 
 function Wait-ServiceStopped([string]$Id, [string]$Exe) {
@@ -163,16 +195,53 @@ Step 'Copying application code' {
     $global:LASTEXITCODE = 0
 }
 
-Step "Installing Python $PythonVersion and counter dependencies" {
-    $env:UV_PYTHON_INSTALL_DIR = Join-Path $InstallDir 'python'
+$script:PythonExe = Join-Path $PythonDir 'python.exe'
+
+Step "Installing signed Python $PythonVersion from python.org (checksum and signature verified)" {
+    $found = Find-SignedPython
+    if (-not $found) {
+        $installer = Join-Path $env:TEMP "python-$PythonVersion-amd64.exe"
+        Get-VerifiedFile -Uri $PythonUrl -Sha256 $PythonSha256 -OutFile $installer
+        if (-not (Test-PsfSignature $installer)) {
+            Remove-Item -LiteralPath $installer -Force
+            throw "The Python installer is not signed by the Python Software Foundation. Install stopped."
+        }
+        $installArgs = @('/quiet', 'InstallAllUsers=1', "TargetDir=`"$PythonDir`"", 'Include_launcher=0',
+            'Include_test=0', 'Include_doc=0', 'Include_tcltk=0', 'Include_pip=0', 'Shortcuts=0',
+            'AssociateFiles=0', 'PrependPath=0', 'CompileAll=0')
+        $proc = Start-Process -FilePath $installer -ArgumentList $installArgs -Wait -PassThru
+        Remove-Item -LiteralPath $installer -Force
+        if ($proc.ExitCode -notin 0, 3010) { throw "Python install failed (exit $($proc.ExitCode))" }
+        $found = Find-SignedPython
+        if (-not $found) { throw "Python $PythonVersion was installed but no signed python.exe was found" }
+    }
+    $script:PythonExe = $found
+    Write-Host "    using $found"
+}
+
+Step 'Installing counter dependencies' {
     $env:UV_CACHE_DIR = Join-Path $InstallDir 'cache'
+    $env:UV_PYTHON_DOWNLOADS = 'never'   # only the signed Python above, never uv's own builds
+    $env:UV_PROJECT_ENVIRONMENT = $VenvDir
+    # Use the Windows certificate store, so antivirus that inspects HTTPS (Norton, Kaspersky,
+    # company proxies) does not break downloads with "invalid peer certificate: UnknownIssuer".
+    $env:UV_SYSTEM_CERTS = '1'
     Push-Location $AppDir
     try {
-        & (Join-Path $BinDir 'uv.exe') python install $PythonVersion
-        if ($LASTEXITCODE -ne 0) { throw 'Python install failed' }
-        & (Join-Path $BinDir 'uv.exe') sync --frozen --no-dev --extra counter
+        # A different interpreter than last time makes uv rebuild the environment.
+        & (Join-Path $BinDir 'uv.exe') sync --frozen --no-dev --extra counter --python $script:PythonExe
         if ($LASTEXITCODE -ne 0) { throw 'Dependency install failed' }
     } finally { Pop-Location }
+    # The services run the signed python.exe itself with the environment's packages on the
+    # path; the environment's own python.exe is an unsigned copy.
+    $env:PYTHONPATH = "$AppDir;$SitePackages"
+    & $script:PythonExe -c 'import django, rest_framework, drf_spectacular, waitress, whitenoise'
+    $importOk = $LASTEXITCODE -eq 0
+    Remove-Item Env:PYTHONPATH
+    if (-not $importOk) { throw 'The counter packages could not be loaded with the signed Python' }
+    $unsigned = Get-ChildItem -LiteralPath $SitePackages -Recurse -Include *.pyd, *.dll -ErrorAction SilentlyContinue |
+        Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -ne 'Valid' }
+    foreach ($file in $unsigned) { Write-Host "    note: unsigned native module $($file.FullName)" }
 }
 
 Step 'Creating counter settings (kept on update) and locking them down' {
@@ -200,13 +269,15 @@ Step 'Writing the service definitions' {
     # One pass, so a placeholder-like text inside a path is never replaced again.
     $values = @{
         APP_DIR  = [Security.SecurityElement]::Escape($AppDir)
+        PYTHON   = [Security.SecurityElement]::Escape($script:PythonExe)
+        PYTHONPATH = [Security.SecurityElement]::Escape("$AppDir;$SitePackages")
         DATA_DIR = [Security.SecurityElement]::Escape($DataDir)
         PORT     = "$Port"
     }
     $pairs = @{ 'tn25-counter.xml' = $ServiceXml; 'tn25-counter-worker.xml' = $WorkerXml }
     foreach ($name in $pairs.Keys) {
         $template = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot $name)
-        $xml = [regex]::Replace($template, '__(APP_DIR|DATA_DIR|PORT)__',
+        $xml = [regex]::Replace($template, '__(APP_DIR|DATA_DIR|PORT|PYTHONPATH|PYTHON)__',
             [Text.RegularExpressions.MatchEvaluator] { param($m) $values[$m.Groups[1].Value] })
         [void][xml]$xml   # stop here if the result is not valid XML
         Set-Content -LiteralPath $pairs[$name] -Value $xml -Encoding utf8
