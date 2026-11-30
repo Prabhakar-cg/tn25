@@ -22,7 +22,7 @@ from django.utils.translation import gettext as _
 from django.views.decorators.http import require_POST
 
 from tn25.audit import log as audit
-from tn25.billing.models import Bill, sold_out_keys
+from tn25.billing.models import Bill, BillLine, sold_out_keys
 from tn25.business.models import Business, Counter, Outlet, Staff
 from tn25.core import rls
 from tn25.core.businessday import business_day
@@ -106,7 +106,51 @@ def home(request: HttpRequest, business: Business) -> HttpResponse:
         "cashiers": Staff.objects.filter(business=business, hidden=False, role="cashier").count(),
         "counters": Counter.objects.filter(business=business, hidden=False).count(),
     }
-    return render(request, "owner/home.html", {"business": business, "counts": counts})
+    return render(
+        request,
+        "owner/home.html",
+        {"business": business, "counts": counts, "today": _today_summary(business)},
+    )
+
+
+def _today_summary(business: Business) -> dict[str, Any]:
+    """A first look at today's sales from the bills counters have sent (full dashboard: M6)."""
+    day = business_day(timezone.now(), business.day_cutoff)
+    bills = Bill.objects.filter(business=business, business_day=day)
+    totals = bills.aggregate(
+        count=models.Count("id"),
+        sales=models.Sum("total"),
+        cgst=models.Sum("cgst"),
+        sgst=models.Sum("sgst"),
+        last=models.Max("received_at"),
+    )
+    count = totals["count"] or 0
+    sales = totals["sales"] or 0
+    hours = [0] * 24
+    for made in bills.values_list("created_at", flat=True):
+        hours[timezone.localtime(made).hour] += 1
+    busiest = max(hours) or 1
+    first = next((h for h in range(24) if hours[h]), 7)
+    last = next((h for h in range(23, -1, -1) if hours[h]), 22)
+    span = range(min(first, 7), max(last, 22) + 1)
+    top = (
+        BillLine.objects.filter(bill__in=bills, is_packing=False)
+        .values("name")
+        .annotate(quantity=models.Sum("quantity"), amount=models.Sum("total"))
+        .order_by("-quantity", "name")[:5]
+    )
+    return {
+        "day": day,
+        "count": count,
+        "sales": sales,
+        "gst": (totals["cgst"] or 0) + (totals["sgst"] or 0),
+        "average": sales // count if count else 0,
+        "last_received": totals["last"],
+        "hours": [
+            {"hour": h, "bills": hours[h], "height": round(100 * hours[h] / busiest)} for h in span
+        ],
+        "top": list(top),
+    }
 
 
 BUSINESS_FIELDS = forms.BusinessForm.Meta.fields

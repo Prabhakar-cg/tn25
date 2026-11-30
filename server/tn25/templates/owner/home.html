@@ -1,16 +1,43 @@
-{% extends "owner/base.html" %}{% load i18n %}
+{% extends "owner/base.html" %}{% load i18n tn25 %}
 {% block title %}{{ business.name }}{% endblock %}
 {% block content %}
-<h1>{{ business.name }}</h1>
-<div class="panel">
-  <h2>{% translate "Setup" %}</h2>
-  <table class="list">
-    <tr><td><a href="{% url 'owner-items' %}">{% translate "Menu categories" %}</a></td><td class="num">{{ counts.categories }}</td></tr>
-    <tr><td><a href="{% url 'owner-items' %}">{% translate "Menu items" %}</a></td><td class="num">{{ counts.items }}</td></tr>
-    <tr><td><a href="{% url 'owner-tables' %}">{% translate "Tables" %}</a></td><td class="num">{{ counts.tables }}</td></tr>
-    <tr><td><a href="{% url 'owner-staff' %}">{% translate "Cashiers" %}</a></td><td class="num">{{ counts.cashiers }}</td></tr>
-    <tr><td><a href="{% url 'owner-counters' %}">{% translate "Counters" %}</a></td><td class="num">{{ counts.counters }}</td></tr>
-  </table>
+<div class="page-head">
+  <div><p class="eyebrow">{{ today.day|date:"l, j F" }}</p><h1>{% translate "Today" %}</h1></div>
+  <a class="button" href="{% url 'owner-bills' %}">{% translate "See all bills" %}</a>
 </div>
-<p class="muted">{% translate "Today's sales appear here once the counter starts billing." %}</p>
+<div class="stats">
+  <div class="stat hero"><span>{% translate "Sales" %}</span><strong>{{ today.sales|inr }}</strong><small>{% blocktranslate count counter=today.count %}{{ counter }} bill{% plural %}{{ counter }} bills{% endblocktranslate %}</small></div>
+  <div class="stat"><span>{% translate "Average bill" %}</span><strong>{{ today.average|inr }}</strong></div>
+  <div class="stat"><span>{% translate "GST collected" %}</span><strong>{{ today.gst|inr }}</strong><small>{% translate "CGST + SGST" %}</small></div>
+  <div class="stat"><span>{% translate "Last bill received" %}</span><strong>{{ today.last_received|date:"H:i"|default:"-" }}</strong><small>{% translate "from the counters" %}</small></div>
+</div>
+<div class="grid-2">
+  <section class="panel">
+    <h2>{% translate "Bills by hour" %}</h2>
+    <div class="bars" role="img" aria-label="{% translate 'Bills by hour' %}">
+      {% for slot in today.hours %}
+      <div class="bar" title="{{ slot.hour }}:00 · {{ slot.bills }}"><span style="height: {{ slot.height }}%"></span><small>{{ slot.hour }}</small></div>
+      {% endfor %}
+    </div>
+    {% if not today.count %}<p class="muted">{% translate "Bills appear here a few seconds after the counter saves them." %}</p>{% endif %}
+  </section>
+  <section class="panel">
+    <h2>{% translate "Top items" %}</h2>
+    <table class="list">
+      {% for row in today.top %}
+      <tr><td>{{ row.name }}</td><td class="num muted">× {{ row.quantity }}</td><td class="num">{{ row.amount|inr }}</td></tr>
+      {% empty %}<tr><td class="muted">{% translate "No sales yet today." %}</td></tr>
+      {% endfor %}
+    </table>
+  </section>
+</div>
+<section class="panel">
+  <h2>{% translate "Setup" %}</h2>
+  <div class="setup-tiles">
+    <a href="{% url 'owner-items' %}"><strong>{{ counts.items }}</strong><span>{% translate "Menu items" %}</span><small>{% blocktranslate with n=counts.categories %}in {{ n }} categories{% endblocktranslate %}</small></a>
+    <a href="{% url 'owner-tables' %}"><strong>{{ counts.tables }}</strong><span>{% translate "Tables" %}</span></a>
+    <a href="{% url 'owner-staff' %}"><strong>{{ counts.cashiers }}</strong><span>{% translate "Cashiers" %}</span></a>
+    <a href="{% url 'owner-counters' %}"><strong>{{ counts.counters }}</strong><span>{% translate "Counters" %}</span></a>
+  </div>
+</section>
 {% endblock %}
