@@ -1,0 +1,12 @@
+{% extends "counter/base.html" %}{% load i18n %}
+{% block title %}{% translate "Downloading the menu" %}{% endblock %}
+{% block counter_body %}
+<main>
+<h1>{% translate "Downloading the menu" %}</h1>
+<div class="panel">
+  <p>{% translate "This counter is paired, but the first download of the menu did not finish. Billing starts once it does." %}</p>
+  <p class="notice bad">{{ error }}</p>
+  <p><a class="button" href="{% url 'counter-pair' %}">{% translate "Try again" %}</a></p>
+</div>
+</main>
+{% endblock %}

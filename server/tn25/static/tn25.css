@@ -1,0 +1,54 @@
+/* Tn25 shared styles: plain, readable on a phone and on the counter PC. */
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #dddcd6;
+  --accent: #0b6e4f; --accent-ink: #ffffff; --warn: #9a6700; --warn-bg: #fff4d6;
+  --bad: #b42318; --bad-bg: #fde8e6; --ok-bg: #e7f5ee;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+a { color: var(--accent); }
+header.top { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+header.top .brand { font-weight: 700; margin-right: auto; }
+header.top nav a { margin-right: 12px; text-decoration: none; }
+main { max-width: 960px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 1.4rem; margin: 8px 0 16px; }
+h2 { font-size: 1.1rem; margin: 24px 0 8px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+table.list { width: 100%; border-collapse: collapse; background: var(--panel); }
+table.list th, table.list td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.list tr.hidden-row td { color: var(--muted); }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+form p { margin: 0 0 12px; }
+label { display: block; font-weight: 600; margin-bottom: 4px; }
+input[type=text], input[type=email], input[type=password], input[type=number], input[type=url], input[type=time], select, textarea {
+  width: 100%; max-width: 420px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: #fff;
+}
+textarea { min-height: 70px; }
+.helptext, .muted { color: var(--muted); font-size: 0.9rem; }
+.errorlist { color: var(--bad); margin: 4px 0; padding-left: 18px; }
+button, .button { display: inline-block; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); font: inherit; cursor: pointer; text-decoration: none; }
+button.secondary, .button.secondary { background: #fff; color: var(--accent); }
+.messages { list-style: none; padding: 0; }
+.messages li { padding: 8px 12px; border-radius: 6px; background: var(--ok-bg); margin-bottom: 8px; }
+.notice { padding: 10px 12px; border-radius: 6px; margin-bottom: 12px; }
+.notice.warn { background: var(--warn-bg); color: var(--warn); }
+.notice.bad { background: var(--bad-bg); color: var(--bad); }
+.code-big { font: 700 2rem/1.2 ui-monospace, Consolas, monospace; letter-spacing: 0.1em; }
+.fingerprint { font: 600 1.2rem ui-monospace, Consolas, monospace; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 16px; padding: 12px; }
+.inline-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.inline-row p { margin: 0; }
+/* Counter */
+body.counter { font-size: 15px; }
+.statusbar { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 0.9rem; }
+.statusbar .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; background: #22a06b; }
+.statusbar .dot.off { background: var(--bad); }
+.counter-layout { display: grid; grid-template-columns: 180px 1fr; min-height: calc(100vh - 80px); }
+.cat-tabs { border-right: 1px solid var(--line); background: var(--panel); padding: 8px; }
+.cat-tabs a { display: block; padding: 8px; border-radius: 6px; text-decoration: none; color: var(--ink); }
+.cat-tabs a.active { background: var(--accent); color: var(--accent-ink); }
+.item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; padding: 12px; align-content: start; }
+.item-btn { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; text-align: left; }
+.item-btn .code { color: var(--muted); font-size: 0.8rem; }
+.item-btn .price { font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .counter-layout { grid-template-columns: 1fr; } .cat-tabs { border-right: 0; } }

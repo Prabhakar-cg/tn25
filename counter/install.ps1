@@ -3,9 +3,11 @@
   Installs or updates the Tn25 counter on a Windows PC.
 
 .DESCRIPTION
-  Sets up the Tn25 counter as a Windows service (WinSW) running Django in counter mode with a
-  local SQLite database, and adds a desktop shortcut that opens the cashier screen in a
-  full-screen browser window. Every downloaded tool is checked against a pinned SHA-256.
+  Sets up the Tn25 counter as two Windows services (WinSW): Tn25Counter runs Django in counter
+  mode with a local SQLite database, and Tn25CounterWorker syncs with the server in the
+  background. Adds a desktop shortcut that opens the cashier screen in a full-screen browser
+  window. The data folder (database, device token, secret key) is readable only by SYSTEM and
+  Administrators. Every downloaded tool is checked against a pinned SHA-256.
   Safe to run again: it updates the app in place and keeps data and settings.
 
 .EXAMPLE
@@ -37,12 +39,15 @@ $WinSwUrl = "https://github.com/winsw/winsw/releases/download/$WinSwVersion/WinS
 $WinSwSha256 = '05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da'
 $PythonVersion = '3.12'
 $ServiceId = 'Tn25Counter'
+$WorkerId = 'Tn25CounterWorker'
 
 $RepoDir = Split-Path -Parent $PSScriptRoot
 $AppDir = Join-Path $InstallDir 'app'
 $BinDir = Join-Path $InstallDir 'bin'
 $ServiceExe = Join-Path $BinDir 'tn25-counter.exe'
 $ServiceXml = Join-Path $BinDir 'tn25-counter.xml'
+$WorkerExe = Join-Path $BinDir 'tn25-counter-worker.exe'
+$WorkerXml = Join-Path $BinDir 'tn25-counter-worker.xml'
 $EnvFile = Join-Path $DataDir 'counter.env'
 $Url = "http://127.0.0.1:$Port/"
 
@@ -63,12 +68,43 @@ function Get-VerifiedFile([string]$Uri, [string]$Sha256, [string]$OutFile) {
     Move-Item -LiteralPath $tmp -Destination $OutFile -Force
 }
 
-function Wait-CounterServiceStopped {
+function Wait-ServiceStopped([string]$Id, [string]$Exe) {
     # WinSW `stop` returns before shutdown finishes; `stopwait` waits for the Stopped state.
-    if (-not (Get-Service -Name $ServiceId -ErrorAction SilentlyContinue)) { return }
-    & $ServiceExe stopwait | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Could not stop the $ServiceId service (exit $LASTEXITCODE)" }
-    if ((Get-Service -Name $ServiceId).Status -ne 'Stopped') { throw "The $ServiceId service did not stop" }
+    if (-not (Get-Service -Name $Id -ErrorAction SilentlyContinue)) { return }
+    & $Exe stopwait | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not stop the $Id service (exit $LASTEXITCODE)" }
+    if ((Get-Service -Name $Id).Status -ne 'Stopped') { throw "The $Id service did not stop" }
+}
+
+function Wait-CounterServiceStopped {
+    # The worker depends on the web service, so it stops first.
+    if (Test-Path $WorkerExe) { Wait-ServiceStopped -Id $WorkerId -Exe $WorkerExe }
+    if (Test-Path $ServiceExe) { Wait-ServiceStopped -Id $ServiceId -Exe $ServiceExe }
+}
+
+function Protect-AdminOnlyPath([string]$Path, [switch]$Folder) {
+    # Replace the whole ACL so that only SYSTEM (S-1-5-18) and Administrators (S-1-5-32-544)
+    # have access; this also removes any extra grant made earlier. SIDs work in any language.
+    $allowed = @('S-1-5-18', 'S-1-5-32-544')
+    if ($Folder) {
+        $sec = New-Object Security.AccessControl.DirectorySecurity
+        $inherit = [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    } else {
+        $sec = New-Object Security.AccessControl.FileSecurity
+        $inherit = [Security.AccessControl.InheritanceFlags]::None
+    }
+    $sec.SetAccessRuleProtection($true, $false)
+    foreach ($sid in $allowed) {
+        $id = New-Object Security.Principal.SecurityIdentifier $sid
+        $sec.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule(
+                    $id, 'FullControl', $inherit, [Security.AccessControl.PropagationFlags]::None, 'Allow')))
+    }
+    Set-Acl -LiteralPath $Path -AclObject $sec
+    $acl = Get-Acl -LiteralPath $Path
+    $others = $acl.Access | Where-Object {
+        $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -notin $allowed
+    }
+    return ($acl.AreAccessRulesProtected -and -not $others)
 }
 
 if (-not (Test-Path (Join-Path $RepoDir 'server\manage.py'))) {
@@ -99,10 +135,20 @@ Step "Installing uv $UvVersion (checksum verified)" {
 }
 
 Step "Installing WinSW $WinSwVersion (checksum verified)" {
-    if (-not (Test-Path $ServiceExe) -or
-        (Get-FileHash -Algorithm SHA256 $ServiceExe).Hash.ToLowerInvariant() -ne $WinSwSha256) {
-        if (Test-Path $ServiceExe) { Wait-CounterServiceStopped }
-        Get-VerifiedFile -Uri $WinSwUrl -Sha256 $WinSwSha256 -OutFile $ServiceExe
+    # One copy per service: WinSW finds its settings by its own file name.
+    foreach ($exe in $ServiceExe, $WorkerExe) {
+        if (-not (Test-Path $exe) -or
+            (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant() -ne $WinSwSha256) {
+            Wait-CounterServiceStopped
+            Get-VerifiedFile -Uri $WinSwUrl -Sha256 $WinSwSha256 -OutFile $exe
+        }
+    }
+}
+
+Step 'Locking the data folder to SYSTEM and Administrators' {
+    # The database holds the device token that lets this PC talk to the server.
+    if (-not (Protect-AdminOnlyPath -Path $DataDir -Folder)) {
+        throw "Could not restrict $DataDir to SYSTEM and Administrators; stopping"
     }
 }
 
@@ -132,22 +178,8 @@ Step "Installing Python $PythonVersion and counter dependencies" {
 Step 'Creating counter settings (kept on update) and locking them down' {
     $isNew = -not (Test-Path $EnvFile)
     if ($isNew) { New-Item -ItemType File -Path $EnvFile | Out-Null }   # empty until locked down
-    # Every run, before any secret is written: replace the whole ACL so that only SYSTEM
-    # (S-1-5-18) and Administrators (S-1-5-32-544) have access. This also removes any extra
-    # grant on an existing file. SIDs work on Windows in any language.
-    $allowed = @('S-1-5-18', 'S-1-5-32-544')
-    $sec = New-Object Security.AccessControl.FileSecurity
-    $sec.SetAccessRuleProtection($true, $false)
-    foreach ($sid in $allowed) {
-        $id = New-Object Security.Principal.SecurityIdentifier $sid
-        $sec.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($id, 'FullControl', 'Allow')))
-    }
-    Set-Acl -LiteralPath $EnvFile -AclObject $sec
-    $acl = Get-Acl -LiteralPath $EnvFile
-    $others = $acl.Access | Where-Object {
-        $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -notin $allowed
-    }
-    if (-not $acl.AreAccessRulesProtected -or $others) {
+    # Every run, before any secret is written, so a loosened file is repaired too.
+    if (-not (Protect-AdminOnlyPath -Path $EnvFile)) {
         if ($isNew) { Remove-Item -LiteralPath $EnvFile -Force }
         throw "Could not restrict $EnvFile to SYSTEM and Administrators; stopping before the service starts"
     }
@@ -164,27 +196,34 @@ Step 'Creating counter settings (kept on update) and locking them down' {
     }
 }
 
-Step 'Writing the service definition' {
-    $template = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'tn25-counter.xml')
+Step 'Writing the service definitions' {
     # One pass, so a placeholder-like text inside a path is never replaced again.
     $values = @{
         APP_DIR  = [Security.SecurityElement]::Escape($AppDir)
         DATA_DIR = [Security.SecurityElement]::Escape($DataDir)
         PORT     = "$Port"
     }
-    $xml = [regex]::Replace($template, '__(APP_DIR|DATA_DIR|PORT)__',
-        [Text.RegularExpressions.MatchEvaluator] { param($m) $values[$m.Groups[1].Value] })
-    [void][xml]$xml   # stop here if the result is not valid XML
-    Set-Content -LiteralPath $ServiceXml -Value $xml -Encoding utf8
+    $pairs = @{ 'tn25-counter.xml' = $ServiceXml; 'tn25-counter-worker.xml' = $WorkerXml }
+    foreach ($name in $pairs.Keys) {
+        $template = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot $name)
+        $xml = [regex]::Replace($template, '__(APP_DIR|DATA_DIR|PORT)__',
+            [Text.RegularExpressions.MatchEvaluator] { param($m) $values[$m.Groups[1].Value] })
+        [void][xml]$xml   # stop here if the result is not valid XML
+        Set-Content -LiteralPath $pairs[$name] -Value $xml -Encoding utf8
+    }
 }
 
-Step 'Installing and starting the Tn25Counter service' {
-    if (-not (Get-Service -Name $ServiceId -ErrorAction SilentlyContinue)) {
-        & $ServiceExe install
-        if ($LASTEXITCODE -ne 0) { throw 'Service install failed' }
+Step 'Installing and starting the Tn25Counter and Tn25CounterWorker services' {
+    # The cashier screen first; the worker depends on it.
+    foreach ($svc in @(@($ServiceId, $ServiceExe), @($WorkerId, $WorkerExe))) {
+        $id, $exe = $svc
+        if (-not (Get-Service -Name $id -ErrorAction SilentlyContinue)) {
+            & $exe install
+            if ($LASTEXITCODE -ne 0) { throw "Service install failed: $id" }
+        }
+        & $exe start
+        if ($LASTEXITCODE -ne 0) { throw "Service start failed: $id" }
     }
-    & $ServiceExe start
-    if ($LASTEXITCODE -ne 0) { throw 'Service start failed' }
 }
 
 Step 'Adding the "Tn25 Counter" desktop shortcut' {
@@ -239,6 +278,9 @@ Step 'Checking health' {
                 "see Event Viewer > Microsoft > Windows > CodeIntegrity > Operational.")
         }
         throw "The counter did not respond at $Url. Logs: $DataDir\logs"
+    }
+    if ((Get-Service -Name $WorkerId).Status -ne 'Running') {
+        throw "The $WorkerId service is not running. Logs: $DataDir\logs"
     }
     Write-Host "Tn25 counter is running at $Url"
 }

@@ -1,0 +1,22 @@
+{% extends "counter/base.html" %}{% load i18n tn25 %}
+{% block title %}{{ counter.name }} · {{ business.name }}{% endblock %}
+{% block counter_body %}
+<div class="counter-layout">
+  <nav class="cat-tabs">
+    <strong>{{ business.name }}</strong><br><span class="muted">{{ counter.name }}</span>
+    <hr>
+    {% for category in categories %}
+      <a href="?category={{ category.pk }}" class="{% if category == current %}active{% endif %}">{{ category.name }}</a>
+    {% empty %}<span class="muted">{% translate "No menu yet. Add it on the owner pages." %}</span>
+    {% endfor %}
+  </nav>
+  <section>
+    <p class="muted" style="padding: 0 12px">{% translate "Menu preview. Billing arrives in the next update." %}</p>
+    <div class="item-grid">
+      {% for button in buttons %}
+      <div class="item-btn"><div>{{ button.name }}</div><div class="code">{{ button.code }}</div><div class="price">{{ button.price|inr }}</div></div>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}

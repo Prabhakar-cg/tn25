@@ -1,0 +1,28 @@
+{% extends "owner/base.html" %}{% load i18n %}
+{% block title %}{% translate "Tables" %}{% endblock %}
+{% block content %}
+<h1>{% translate "Tables" %}</h1>
+<p class="muted">{% translate "General (no table) and Parcel bills need no setup." %}</p>
+{% for area in areas %}
+<div class="panel">
+  <h2>{{ area.name }} {% if area.hidden %}<span class="muted">({% translate "hidden" %})</span>{% endif %}
+    <a href="{% url 'owner-area' area.pk %}" class="muted">{% translate "edit" %}</a>
+    {% include "owner/_hide_button.html" with kind="area" obj=area %}</h2>
+  <table class="list">
+    {% for table in area.tables.all %}
+    <tr class="{% if table.hidden %}hidden-row{% endif %}"><td><a href="{% url 'owner-table' table.pk %}">{{ table.name }}</a>{% if table.hidden %} ({% translate "hidden" %}){% endif %}</td>
+      <td>{% include "owner/_hide_button.html" with kind="table" obj=table %}</td></tr>
+    {% empty %}<tr><td class="muted">{% translate "No tables yet." %}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endfor %}
+<form method="post" class="panel">{% csrf_token %}
+  <h2>{% translate "Add area" %}</h2>
+  <div class="inline-row">{{ area_form.as_p }}<button type="submit" name="add_area" value="1">{% translate "Add" %}</button></div>
+</form>
+<form method="post" class="panel">{% csrf_token %}
+  <h2>{% translate "Add table" %}</h2>
+  <div class="inline-row">{{ table_form.as_p }}<button type="submit" name="add_table" value="1">{% translate "Add" %}</button></div>
+</form>
+{% endblock %}

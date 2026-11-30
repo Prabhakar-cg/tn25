@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% load i18n %}
+{% block body %}
+<header class="top">
+  <span class="brand">{% translate "Tn25 owner" %}</span>
+  {% if user.is_authenticated %}
+  <nav>
+    <a href="{% url 'owner-home' %}">{% translate "Home" %}</a>
+    <a href="{% url 'owner-items' %}">{% translate "Menu" %}</a>
+    <a href="{% url 'owner-tables' %}">{% translate "Tables" %}</a>
+    <a href="{% url 'owner-staff' %}">{% translate "Staff" %}</a>
+    <a href="{% url 'owner-counters' %}">{% translate "Counters" %}</a>
+    <a href="{% url 'owner-business' %}">{% translate "Business" %}</a>
+  </nav>
+  <form method="post" action="{% url 'account_logout' %}">{% csrf_token %}<button class="secondary" type="submit">{% translate "Sign out" %}</button></form>
+  {% endif %}
+</header>
+<main>
+  {% if messages %}<ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+{% endblock %}

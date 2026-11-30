@@ -149,14 +149,47 @@ usermod -aG "$APP_USER" caddy
 systemctl enable caddy >/dev/null
 systemctl restart caddy
 
+# Counters pin Caddy's local root certificate at pairing (plan decision 3). Publish a copy the
+# app can read and tell the app where it is; restart the web service only if that changed.
+CADDY_CA="/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt"
+SERVER_CA="$ENV_DIR/server-ca.crt"
+publish_ca() {
+  local changed=0
+  if [[ ! -f "$CADDY_CA" ]]; then
+    echo "Caddy's local certificate is not there yet; counters cannot pair until it is: $CADDY_CA"
+    return
+  fi
+  if ! cmp -s "$CADDY_CA" "$SERVER_CA"; then
+    install -m 0644 -o root -g "$APP_USER" "$CADDY_CA" "$SERVER_CA"
+    changed=1
+  fi
+  if ! grep -Fqx "TN25_SERVER_CA_FILE=$SERVER_CA" "$ENV_FILE"; then
+    sed -i '/^TN25_SERVER_CA_FILE=/d' "$ENV_FILE"
+    echo "TN25_SERVER_CA_FILE=$SERVER_CA" >>"$ENV_FILE"
+    changed=1
+  fi
+  if [[ $changed -eq 1 ]]; then
+    systemctl restart tn25-web
+    echo "Server certificate published for counter pairing: $SERVER_CA"
+  fi
+  echo "Certificate fingerprint (also shown on the owner's pairing page): $(
+    openssl x509 -in "$SERVER_CA" -outform DER | sha256sum | cut -c1-12 | tr '[:lower:]' '[:upper:]' | sed 's/..../&-/g; s/-$//'
+  )"
+}
+
 log "Checking health"
 first_host="${TN25_HOSTNAMES%% *}"
 for _ in $(seq 1 30); do
   if body="$(curl -fsS --insecure --resolve "$first_host:443:127.0.0.1" "https://$first_host/healthz" 2>/dev/null)"; then
     echo "$body"
+    publish_ca
     log "Tn25 server is running at https://$first_host/"
+    echo "Owner pages: https://$first_host/owner/"
+    manage="sudo -u $APP_USER bash -c 'set -a; . $ENV_FILE; set +a; cd $APP_DIR && .venv/bin/python manage.py"
     echo "Create the first owner login with:"
-    echo "  sudo -u $APP_USER bash -c 'set -a; . $ENV_FILE; set +a; cd $APP_DIR && .venv/bin/python manage.py createsuperuser'"
+    echo "  $manage createsuperuser'"
+    echo "Or, to try things out, a demo hotel with its own login:"
+    echo "  $manage load_demo_hotel --email demo@example.com --password <a long password>'"
     exit 0
   fi
   sleep 2

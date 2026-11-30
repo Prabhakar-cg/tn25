@@ -1,0 +1,15 @@
+{% extends "owner/base.html" %}{% load i18n %}
+{% block title %}{% translate "Pair a counter" %}{% endblock %}
+{% block content %}
+<h1>{% blocktranslate with name=counter.name %}Pair a PC as {{ name }}{% endblocktranslate %}</h1>
+<div class="panel">
+  <p>{% translate "On the counter PC, open Tn25 Counter and enter:" %}</p>
+  <p><strong>{% translate "Server address" %}</strong><br><span class="fingerprint">{{ server_url }}</span></p>
+  {% if fingerprint %}
+  <p><strong>{% translate "Check that the counter shows this fingerprint" %}</strong><br><span class="fingerprint">{{ fingerprint }}</span></p>
+  {% endif %}
+  <p><strong>{% translate "Pairing code" %}</strong><br><span class="code-big">{{ code }}</span></p>
+  <p class="muted">{% blocktranslate %}The code works once and expires in {{ minutes }} minutes.{% endblocktranslate %}</p>
+</div>
+<p><a href="{% url 'owner-counters' %}">{% translate "Back to counters" %}</a></p>
+{% endblock %}
