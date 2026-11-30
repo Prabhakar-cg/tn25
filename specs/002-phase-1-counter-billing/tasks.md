@@ -181,11 +181,12 @@ dashboard totals (M6).
 
 ### Speed and trying it
 
-- [ ] T240 Speed test `tests/perf/`: seed 100,000 bills and 500 items; time add item, change
+- [x] T240 Speed test `tests/perf/`: seed 100,000 bills and 500 items; time add item, change
   quantity and issue through the test client; fail above 200 ms. Runs in CI on Windows and on
   the laptop (SC-001)
-- [ ] T241 Demo hotel loader: add a cashier with a known PIN and parcel packing charges on a
-  few items
+- [x] T241 Demo hotel loader: add a cashier with a known PIN and parcel packing charges on a
+  few items (already there from M1: Priya and Karthik, PIN 1111; ₹5 packing on Meals and
+  Biryani)
 - [ ] T242 Try M2 with Prabha on the Pi and laptop (see Done when); fix what comes up
 - [ ] T243 Open the M2 pull request into `develop` after Prabha's OK
 
