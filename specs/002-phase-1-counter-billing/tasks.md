@@ -187,8 +187,8 @@ dashboard totals (M6).
 - [x] T241 Demo hotel loader: add a cashier with a known PIN and parcel packing charges on a
   few items (already there from M1: Priya and Karthik, PIN 1111; ₹5 packing on Meals and
   Biryani)
-- [ ] T242 Try M2 with Prabha on the Pi and laptop (see Done when); fix what comes up
-- [ ] T243 Open the M2 pull request into `develop` after Prabha's OK
+- [x] T242 Try M2 with Prabha on the Pi and laptop (see Done when); fix what comes up. Done 2026-12-01: counter 0002 migration restored (0003 added), demo hotel +10 dishes with --add-missing, trial scenario automated in tests/test_m2_trial.py
+- [x] T243 Open the M2 pull request into `develop` after Prabha's OK
 
 ### Carried over from the PR #8 review (deferred by Prabha)
 
