@@ -3,7 +3,8 @@
 The clock check needs to know when the PC has restarted, because the monotonic clock starts
 again at each boot. Uptime alone cannot always tell (a worker that starts late can see an
 uptime above the last one it noted), so the operating system's own boot counter is used when
-there is one. It does not move when someone changes the date and time.
+there is one. It does not move when someone changes the date and time. Without one, restarts
+are told only by uptime (see CounterConfig._restarted and T300).
 """
 
 from __future__ import annotations

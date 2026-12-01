@@ -218,8 +218,11 @@ Tasks written when M2 is merged. Carried over from the PR #9 review:
 
 - [x] T300 Clock check across restarts (done in PR #9): the drift is saved with the system's
   boot id (Windows `BootId`, Linux `boot_id`), so any restart shows whatever the new uptime.
-  Where no boot id is available, the worker's uptime noted at least once a minute
-  (`clock_seen_mono`) is the fallback. After a restart the saved drift is used and the check
+  A drift saved without an id counts as another boot. Only on a system that gives no boot id
+  at all (not expected on Windows 10/11, which CI confirms has `BootId`) is the worker's
+  uptime noted at least once a minute (`clock_seen_mono`) the fallback; there a restart is
+  missed if the worker first runs later than the previous boot's last noted uptime, billing
+  may then block, and the next sync clears it. After a restart the saved drift is used and the check
   moves onto the new boot; the `clock_block_seconds` billing block is unchanged. Tests:
   `test_a_new_boot_id_is_a_restart_whatever_the_uptime` and the other restart tests.
 
