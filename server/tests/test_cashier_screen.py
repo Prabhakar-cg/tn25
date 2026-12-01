@@ -1,11 +1,13 @@
 """Cashier screens: PIN sign-in and lockout, idle lock, shift, billing, pay, print (T220-T226)."""
 
+import itertools
 from datetime import timedelta
 from unittest import mock
 
 import pytest
-from django.db import IntegrityError
+from django.db import IntegrityError, connection
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from tn25.audit.models import AuditEvent
@@ -115,6 +117,49 @@ def test_wrong_pin_then_lockout_after_five(client, desk):
     config.pin_locked_until = timezone.now() - timedelta(seconds=1)
     config.save()
     assert sign_in(client, desk["cashier"], "4321").status_code == 302
+
+
+def test_the_fifth_wrong_pin_counts_and_locks_in_one_statement(client, desk):
+    """No moment exists where five failures are stored but the lock is not, so a right PIN
+    typed in another tab at that instant cannot sign in and wipe the lock."""
+    CounterConfig.objects.update(pin_failures=4)
+    with CaptureQueriesContext(connection) as queries:
+        sign_in(client, desk["cashier"], "0000")
+    writes = [
+        q["sql"] for q in queries.captured_queries
+        if q["sql"].startswith("UPDATE") and "counter_counterconfig" in q["sql"]
+    ]  # fmt: skip
+    assert len(writes) == 1
+    config = CounterConfig.load()
+    assert config.pin_locked_until is not None and config.pin_failures == 0
+    assert AuditEvent.objects.filter(action="pin.locked").count() == 1
+
+
+def test_pin_lock_follows_five_wrong_in_a_row(desk):
+    """Property, checked for every sequence of up to six right or wrong PINs: the counter
+    locks exactly when five wrong PINs come in a row (a right PIN resets the count; nothing is
+    accepted while locked), and each lock is audited once."""
+    config = CounterConfig.load()
+    counter = Counter.objects.get(business=desk["cashier"].business_id)
+    for length in range(7):
+        for attempts in itertools.product((True, False), repeat=length):
+            CounterConfig.objects.update(pin_failures=0, pin_locked_until=None)
+            audited = AuditEvent.objects.filter(action="pin.locked").count()  # append-only
+            config.refresh_from_db()
+            run = locks = 0
+            for right in attempts:
+                pin = "4321" if right else "0000"
+                accepted = desks.try_pin(config, counter, desk["cashier"], pin)
+                assert accepted == (right and not locks), attempts
+                if not locks:
+                    run = 0 if right else run + 1
+                    if run == 5:
+                        locks, run = 1, 0
+            config.refresh_from_db()
+            assert (config.pin_locked_until is not None) == bool(locks), attempts
+            assert config.pin_failures == run, attempts
+            locked_now = AuditEvent.objects.filter(action="pin.locked").count() - audited
+            assert locked_now == locks, attempts
 
 
 def test_right_pin_resets_the_failure_count(client, desk):

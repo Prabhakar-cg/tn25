@@ -6,8 +6,12 @@ from datetime import timedelta
 from unittest import mock
 
 import pytest
+from django.db.models import QuerySet
 from django.test import override_settings
 from django.utils import timezone
+from hypothesis import HealthCheck, given
+from hypothesis import settings as hyp_settings
+from hypothesis import strategies as st
 
 from tn25.audit.models import AuditEvent
 from tn25.billing.models import Bill, BillLine, Order, Payment, Shift, SoldOutSwitch
@@ -506,3 +510,47 @@ def test_a_row_of_another_business_is_never_updated(client, token, rows, django_
     assert statuses(send(client, token, [ours])) == ["rejected"]
     theirs.refresh_from_db()
     assert theirs.opening_cash == 500
+
+
+def _race_receipt_check():
+    """Make the first receipt lookup of each entry miss, as if another request sending the
+    same entry committed it just after this one looked."""
+    real_exists = QuerySet.exists
+    seen: set[str] = set()
+
+    def exists(qs):
+        if qs.model is ReceivedEntry:
+            key = str(qs.query)
+            if key not in seen:
+                seen.add(key)
+                return False
+        return real_exists(qs)
+
+    return mock.patch.object(QuerySet, "exists", exists)
+
+
+@hyp_settings(
+    suppress_health_check=[HealthCheck.function_scoped_fixture], deadline=None, max_examples=10
+)
+@given(resends=st.integers(min_value=1, max_value=4))
+def test_a_resend_racing_the_first_send_is_a_duplicate(client, token, rows, resends):
+    """Property: however often an entry is resent while its first copy is being stored, the
+    resends answer duplicate (not rejected) and the server keeps one receipt."""
+    first = entry(rows[0])
+    assert statuses(send(client, token, [first])) == ["accepted"]
+    for _ in range(resends):
+        with _race_receipt_check():
+            assert statuses(send(client, token, [first])) == ["duplicate"]
+    assert ReceivedEntry.objects.filter(pk=first["id"]).count() == 1
+
+
+def test_another_database_error_during_a_race_is_still_rejected(client, token, rows):
+    from django.db import DatabaseError
+
+    from tn25.sync import push as server_push
+
+    with (
+        _race_receipt_check(),
+        mock.patch.object(server_push.Batch, "_store", side_effect=DatabaseError("disk full")),
+    ):
+        assert statuses(send(client, token, [entry(rows[0])])) == ["rejected"]

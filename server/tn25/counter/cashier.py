@@ -13,6 +13,7 @@ from functools import wraps
 from typing import Any
 
 from django.conf import settings
+from django.db import transaction
 from django.db.models import F, Q
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect
@@ -61,8 +62,10 @@ def pin_locked(config: CounterConfig) -> bool:
 def try_pin(config: CounterConfig, counter: Counter, staff: Staff, pin: str) -> bool:
     """Check a PIN, counting failures. Returns False while PIN entry is locked.
 
-    Each change is one conditional UPDATE on the config row, so two tabs typing PINs at the
-    same moment can neither lose a failure nor clear a lock the other has just set.
+    Every change is one conditional UPDATE on the config row, so two tabs typing PINs at the
+    same moment can neither lose a failure nor clear a lock the other has just set. The fifth
+    failure sets the lock in the same statement that counts it, so a right PIN cannot slip in
+    between the count and the lock.
     """
     rows = CounterConfig.objects.filter(pk=config.pk)
     now = timezone.now()
@@ -73,14 +76,18 @@ def try_pin(config: CounterConfig, counter: Counter, staff: Staff, pin: str) -> 
             return False  # locked, by this attempt's neighbour or earlier
         config.pin_failures, config.pin_locked_until = 0, None
         return True
-    if not rows.filter(unlocked).update(pin_failures=F("pin_failures") + 1):
-        config.refresh_from_db(fields=["pin_failures", "pin_locked_until"])
-        return False
-    # Only the request whose UPDATE moves the row to locked records it.
-    if rows.filter(pin_failures__gte=MAX_PIN_FAILURES).update(
-        pin_failures=0, pin_locked_until=now + PIN_LOCK
-    ):
-        audit.record(counter.business_id, "pin.locked", staff, staff=staff, counter=counter)
+    for _ in range(MAX_PIN_FAILURES):  # retried only when another attempt changed the count
+        with transaction.atomic():
+            locking = rows.filter(unlocked, pin_failures__gte=MAX_PIN_FAILURES - 1)
+            if locking.update(pin_failures=0, pin_locked_until=now + PIN_LOCK):
+                # Only the request whose UPDATE moves the row to locked records it.
+                audit.record(counter.business_id, "pin.locked", staff, staff=staff, counter=counter)
+                break
+        counting = rows.filter(unlocked, pin_failures__lt=MAX_PIN_FAILURES - 1)
+        if counting.update(pin_failures=F("pin_failures") + 1):
+            break
+        if not rows.filter(unlocked).exists():
+            break  # locked meanwhile by another attempt
     config.refresh_from_db(fields=["pin_failures", "pin_locked_until"])
     return False
 
