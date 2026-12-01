@@ -281,7 +281,11 @@ counter, not the whole business, so branches can differ later.
 - [x] T344 From the trial: the billing screen redraws its item buttons by itself when a sync
   brings menu changes (an item hidden on the owner pages stayed on screen until a reload)
 - [x] T342 Try M3 with Prabha on the Pi and laptop (see Done when); fix what comes up. Done 2026-12-01: the item grid now redraws itself after a sync (T344)
-- [ ] T343 Open the M3 pull request into `develop` after Prabha's OK
+- [x] T345 PR #11 review: line and clear check and write in one transaction; a failed menu
+  redraw is retried; the tables screen loads open tables' lines in one query and the speed
+  test times a busy floor (12 of 20 tables taken); property test for a dish split across
+  rounds and a test that tokens are kept apart per counter
+- [x] T343 Open the M3 pull request into `develop` after Prabha's OK
 
 ### Carried over from the PR #9 review
 
@@ -297,7 +301,11 @@ counter, not the whole business, so branches can differ later.
 
 ## M4 — Control (US5, US6)
 
-Tasks written when M3 is merged.
+Tasks written when M3 is merged. Carried over from the PR #11 review:
+
+- [ ] T400 Property test for the outbox: generated sequences of sends, removals and bills on
+  several tables always queue KitchenTicket before its OrderLines and KitchenTicketLines,
+  and the server accepts every batch in order
 
 ## M5 — Real printers (US7)
 

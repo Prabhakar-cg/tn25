@@ -497,20 +497,28 @@ def line(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
     A line already sent to the kitchen stays as sent: plus adds a new line for the next
     round, and taking it off needs the owner PIN (``remove_sent``).
     """
-    order = _order(request, desk)
-    if order is None:
-        return _render_panel(request, desk)
-    item_line = get_object_or_404(OrderLine, pk=pk, order=order, removed=False)
     action = request.POST.get("action")
-    if item_line.ticket_id is not None:
-        if action == "plus":
-            error = _add(request, desk, item_line.item, item_line.variant)
-            return _render_panel(request, desk, error=error)
-        return _render_panel(
-            request,
-            desk,
-            error=_("Sent to the kitchen. Removing it needs the owner PIN."),
-        )
+    # The check and the change run in one transaction (BEGIN IMMEDIATE on the counter), so a
+    # Send to kitchen from another window cannot land between them.
+    with transaction.atomic():
+        order = _order(request, desk)
+        if order is None:
+            return _render_panel(request, desk)
+        item_line = get_object_or_404(OrderLine, pk=pk, order=order, removed=False)
+        sent = item_line.ticket_id is not None
+        if not sent:
+            _change_unsent(item_line, action, request.POST.get("note", ""))
+    if not sent:
+        return _render_panel(request, desk)
+    if action == "plus":
+        error = _add(request, desk, item_line.item, item_line.variant)
+        return _render_panel(request, desk, error=error)
+    return _render_panel(
+        request, desk, error=_("Sent to the kitchen. Removing it needs the owner PIN.")
+    )
+
+
+def _change_unsent(item_line: OrderLine, action: str | None, note: str) -> None:
     if action == "plus":
         item_line.quantity += 1
         item_line.save(update_fields=["quantity", "updated_at"])
@@ -520,9 +528,8 @@ def line(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
     elif action in ("minus", "remove"):
         item_line.delete()
     elif action == "note":
-        item_line.note = request.POST.get("note", "").strip()[:120]
+        item_line.note = note.strip()[:120]
         item_line.save(update_fields=["note", "updated_at"])
-    return _render_panel(request, desk)
 
 
 @require_POST
@@ -542,21 +549,19 @@ def bill_type(request: HttpRequest, desk: Desk) -> HttpResponse:
 @require_POST
 @cashier_view()
 def clear(request: HttpRequest, desk: Desk) -> HttpResponse:
-    order = _order(request, desk)
-    if order is not None and request.POST.get("order") != str(order.pk):
-        # Another tab changed the ticket since this one was drawn: show it, clear nothing.
-        return _render_panel(
-            request, desk, error=_("The order changed in another window. Check it first.")
-        )
-    if order is not None and any(line.ticket_id for line in live_lines(order)):
-        return _render_panel(
-            request,
-            desk,
-            error=_("Items were sent to the kitchen. Remove them with the owner PIN first."),
-        )
-    if order is not None:
-        order.status = Order.Status.DISCARDED
-        order.save(update_fields=["status", "updated_at"])
+    error = ""
+    with transaction.atomic():  # check and discard together, as in ``line``
+        order = _order(request, desk)
+        if order is not None and request.POST.get("order") != str(order.pk):
+            # Another tab changed the ticket since this one was drawn: show it, clear nothing.
+            error = _("The order changed in another window. Check it first.")
+        elif order is not None and any(line.ticket_id for line in live_lines(order)):
+            error = _("Items were sent to the kitchen. Remove them with the owner PIN first.")
+        elif order is not None:
+            order.status = Order.Status.DISCARDED
+            order.save(update_fields=["status", "updated_at"])
+    if error:
+        return _render_panel(request, desk, error=error)
     if order is None or order.table_id is None:
         request.session.pop(SESSION_ORDER, None)
     return _render_panel(request, desk)
@@ -792,6 +797,11 @@ def tables(request: HttpRequest, desk: Desk) -> HttpResponse:
             order__in=[o for o in orders.values() if o.status == "billed"]
         )
     }
+    lines_of: dict[Any, list[OrderLine]] = {}
+    for one in OrderLine.objects.filter(
+        order__in=[o for o in orders.values() if o.status == Order.Status.OPEN], removed=False
+    ).order_by("position", "created_at"):
+        lines_of.setdefault(one.order_id, []).append(one)  # one query for every open table
     areas: dict[Any, dict[str, Any]] = {}
     for table in visible:
         order = orders.get(table.pk)
@@ -803,7 +813,7 @@ def tables(request: HttpRequest, desk: Desk) -> HttpResponse:
                 state, total = "billed", bill.total
             else:
                 state = "ordering"
-                inputs = [given for _, given in bill_inputs(live_lines(order))]
+                inputs = [given for _, given in bill_inputs(lines_of.get(order.pk, []))]
                 total = calc.bill_amounts(inputs, BillType.TABLE, composition).total
         area = areas.setdefault(table.area_id, {"area": table.area, "tables": []})
         area["tables"].append({"table": table, "state": state, "total": total, "minutes": minutes})

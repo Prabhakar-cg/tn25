@@ -5,8 +5,12 @@ from datetime import date, timedelta
 import pytest
 from django.test import override_settings
 from django.utils import timezone
+from hypothesis import given
+from hypothesis import strategies as st
 
 from tn25.audit.models import AuditEvent
+from tn25.billing import calc
+from tn25.billing.kitchen import bill_inputs
 from tn25.billing.models import (
     Bill,
     KitchenTicket,
@@ -18,6 +22,7 @@ from tn25.billing.models import (
 )
 from tn25.billing.services import issue_bill
 from tn25.business.models import Counter, Staff
+from tn25.core.ids import uuid7
 from tn25.counter.models import CounterConfig, OutboxEntry
 from tn25.menu.models import Category, MenuItem
 from tn25.seating.models import Area, Table
@@ -450,3 +455,55 @@ def test_screen_redraws_the_menu_after_a_sync_brings_changes(client, on_shift):
     body = grid.content.decode()
     assert body.startswith('<div id="menu"') or 'id="menu"' in body[:200]
     assert "Dosa" not in body and "Idli" in body
+
+
+# --- properties (CodeRabbit review of PR #11) --------------------------------------------
+
+
+@given(
+    splits=st.lists(st.integers(min_value=1, max_value=50), min_size=1, max_size=6),
+    price=st.integers(min_value=1, max_value=500_000),
+    rate=st.sampled_from([0, 500, 1200, 1800, 2800]),
+    inclusive=st.booleans(),
+    packing=st.integers(min_value=0, max_value=5_000),
+    bill_type=st.sampled_from(["table", "general", "parcel"]),
+)
+def test_a_dish_split_across_rounds_bills_like_one_line(
+    splits, price, rate, inclusive, packing, bill_type
+):
+    """However the same dish is spread over rounds, the bill equals one line of the total."""
+    item_id = uuid7()
+
+    def line(quantity):
+        return OrderLine(
+            item_id=item_id, name="Dosa", unit_price=price, price_includes_gst=inclusive,
+            gst_rate_bp=rate, packing_charge=packing, quantity=quantity,
+        )  # fmt: skip
+
+    grouped = bill_inputs([line(q) for q in splits])
+    assert len(grouped) == 1
+    single = calc.bill_amounts([line(sum(splits)).as_input()], bill_type, False)
+    merged = calc.bill_amounts([given for _, given in grouped], bill_type, False)
+    assert (merged.total, merged.cgst, merged.sgst) == (single.total, single.cgst, single.sgst)
+
+
+def test_tokens_are_kept_apart_per_counter(desk):
+    d = desk
+    other = Counter.objects.create(
+        business=d["business"], outlet=d["counter"].outlet, name="Counter 2", series="B",
+        tokens_enabled=True,
+    )  # fmt: skip
+    Counter.objects.filter(pk=d["counter"].pk).update(tokens_enabled=True)
+    tokens = []
+    for counter in (d["counter"], other, d["counter"], other, other):
+        shift, _ = Shift.objects.get_or_create(
+            business=d["business"], counter=counter, status="open",
+            defaults={"business_day": date(2026, 12, 1), "opened_by": d["cashier"],
+                      "opening_cash": 0},
+        )  # fmt: skip
+        order = Order.objects.create(business=d["business"], counter=counter,
+                                     created_by=d["cashier"])  # fmt: skip
+        OrderLine.objects.create(business=d["business"], order=order, item=d["idli"],
+                                 name="Idli", unit_price=3000, gst_rate_bp=500)  # fmt: skip
+        tokens.append(issue_bill(order, shift, d["cashier"]).bill.token)
+    assert tokens == [1, 1, 2, 2, 3]

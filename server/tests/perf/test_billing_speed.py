@@ -175,7 +175,18 @@ def test_billing_actions_stay_fast_with_a_year_of_bills(client, business):
         def tables():
             assert client.get("/counter/tables/").status_code == 200
 
-        table = Table.objects.get(name="T1")
+        # A busy floor: 12 of the 20 tables taken, 4 of them with the bill printed.
+        for number in range(1, 13):
+            table = Table.objects.get(name=f"T{number}")
+            client.post(f"/counter/tables/{table.pk}/open/")
+            for code in ("10", "20", "30"):
+                client.post("/counter/bill/code/", {"code": code}, HTTP_HX_REQUEST="1")
+            shown = add()
+            client.post("/counter/bill/send/", {"order": shown["order"]}, HTTP_HX_REQUEST="1")
+            if number > 8:
+                response = client.post("/counter/bill/print-table/", shown, HTTP_HX_REQUEST="1")
+                assert response.status_code == 204
+        table = Table.objects.get(name="T13")
         client.post(f"/counter/tables/{table.pk}/open/")
 
         def send():

@@ -69,10 +69,16 @@
     var status = document.getElementById("status");
     var menu = document.getElementById("menu");
     if (!status || !menu || status.dataset.cursor === menu.dataset.cursor) { return; }
-    menu.dataset.cursor = status.dataset.cursor;  // ask once per change
+    if (menu.dataset.loading === status.dataset.cursor) { return; }  // already asked
     if (!menu.dataset.category) { location.reload(); return; }  // the first menu arrived
-    var url = "{% url 'counter-billing' %}?category=" + encodeURIComponent(menu.dataset.category || "");
-    htmx.ajax("GET", url, { target: "#menu", swap: "outerHTML" });
+    menu.dataset.loading = status.dataset.cursor;
+    var url = "{% url 'counter-billing' %}?category=" + encodeURIComponent(menu.dataset.category);
+    // The new grid carries the new cursor. If the request fails, the old grid stays with its
+    // old cursor and the next status refresh (a few seconds later) asks again.
+    htmx.ajax("GET", url, { target: "#menu", swap: "outerHTML" }).finally(function () {
+      var current = document.getElementById("menu");
+      if (current) { delete current.dataset.loading; }
+    });
   }
   document.addEventListener("keydown", function (event) {
     if (document.getElementById("printed")) {
