@@ -86,7 +86,10 @@ class Batch:
                 )
         except DatabaseError as exc:
             # The database's message stays in the server log; the counter gets a plain reason.
-            logger.warning("Push entry %s (%s) not stored: %s", entry_id, label, exc)
+            # entry_id is a parsed UUID and the label comes from the app registry; the error
+            # text may echo pushed values, so line breaks are taken out before logging.
+            error = str(exc).replace("\r", " ").replace("\n", " ")
+            logger.warning("Push entry %s (%s) not stored: %s", entry_id, model._meta.label, error)
             raise RejectedError(_("The server could not store this entry.")) from exc
         if status == ACCEPTED:
             self.stored.setdefault(label, set()).add(object_id)
