@@ -45,6 +45,8 @@ def test_clock_moved_forward_while_offline_is_seen_without_a_pull():
 def test_time_passing_normally_keeps_the_drift():
     config = CounterConfig.load()
     config.record_drift(timezone.now() + timedelta(seconds=30))
+    assert config.clock_checked_mono is not None
+    assert config.clock_checked_at is not None
     config.clock_checked_mono -= 600  # ten minutes ago, by both clocks
     config.clock_checked_at -= timedelta(seconds=600)
     assert abs(config.current_drift() - 30) <= 1
