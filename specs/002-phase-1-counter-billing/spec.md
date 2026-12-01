@@ -52,6 +52,12 @@ today's sales.
   off by default. The token restarts at 1 each business day and is separate from the GST
   bill number.
 
+### Session 2026-12-01
+
+- Q: Can a small hotel with one Windows PC and no Pi or cloud use Tn25? → A: Yes, as a
+  "single-PC mode" (User Story 9): the server and the counter run on the same Windows PC,
+  and the owner pages open locally. It is built after M6 as milestone M7.
+
 ## User Scenarios & Testing *(mandatory)*
 
 Each story is a slice that can be built, tested and shown on its own, in this order.
@@ -293,6 +299,44 @@ see figures that match the counter's shift report.
 3. **Given** the owner, **When** they export a date range, **Then** a CSV of bills and a GST
    summary by rate (taxable value, CGST, SGST) downloads for their accountant.
 
+---
+
+### User Story 9 - Small hotel runs Tn25 on one Windows PC (Priority: P3)
+
+A small hotel has one Windows PC at the counter and no Pi, no other server and no cloud
+account. The owner installs Tn25 once in single-PC mode. The same PC then runs the counter
+and the owner pages, and the counter is paired to the local server automatically. The owner
+sets up the menu, staff and tables in the owner pages on that PC, and the cashier bills as in
+Stories 3 to 6. If the hotel later moves to a Pi, its own server or the cloud, its data moves
+with it.
+
+**Why this priority**: it opens Tn25 to the smallest hotels, which have only one PC, but
+the normal Pi or cloud setup must work first.
+
+**Independent Test**: on a Windows PC with the network unplugged, install in single-PC mode,
+set up a business with 10 items and 1 cashier, issue 20 bills, close the shift and see the
+day on the owner pages. Restart the PC and check that nothing is lost.
+
+**Acceptance Scenarios**:
+
+1. **Given** a fresh Windows PC with no network, **When** the owner installs in single-PC
+   mode, **Then** the counter and the owner pages both work, and no pairing code is asked
+   for.
+2. **Given** single-PC mode, **When** the owner opens the owner pages in a browser on that
+   PC, **Then** they sign in with their email and password and see the same pages as on the
+   Pi.
+3. **Given** single-PC mode, **When** the owner changes a price, **Then** the counter uses
+   the new price within a minute, with no network.
+4. **Given** single-PC mode, **When** the nightly backup runs, **Then** one backup holds
+   both the counter's and the owner pages' data, and the owner can choose a USB drive or
+   another folder (such as OneDrive) for a second copy.
+5. **Given** a single-PC hotel, **When** it moves to a Pi, its own server or the cloud,
+   **Then** its menu, staff, tables, bills and audit history move across, and bill numbers
+   continue without gaps or repeats.
+6. **Given** single-PC mode, **When** another device on the hotel's network tries to open
+   the owner pages, **Then** it is refused unless the owner has turned on access from the
+   local network.
+
 ### Edge Cases
 
 - Power cut in the middle of issuing a bill: on restart the bill is either fully issued (with
@@ -440,6 +484,21 @@ see figures that match the counter's shift report.
   Asia/Kolkata.
 - **FR-041**: The counter MUST back up its SQLite database nightly, keeping the last 7.
 
+**Single-PC mode (User Story 9, milestone M7)**
+
+- **FR-042**: The Windows installer MUST offer a single-PC mode that runs the server role and
+  the counter on the same PC, without PostgreSQL, Redis, Caddy or Docker. It holds one
+  business only.
+- **FR-043**: In single-PC mode the counter MUST be paired to the local server during
+  install, with no pairing code, and sync over the PC itself, with no network needed.
+- **FR-044**: In single-PC mode the owner pages MUST be reachable only from the same PC by
+  default. Access from the local network is an owner setting, off by default.
+- **FR-045**: Single-PC mode MUST keep the same rules as the normal setup: immutable bills,
+  paise money, owner login, audit, nightly backups (with an optional second folder), and
+  bills saved before printing.
+- **FR-046**: A single-PC hotel MUST be able to export its data and import it into a Pi, its
+  own server or the cloud, keeping bill numbers and audit history.
+
 ### Key Entities
 
 - **Business**: legal and trade name, address, GSTIN, FSSAI number, GST scheme, bill header
@@ -485,6 +544,8 @@ see figures that match the counter's shift report.
 ## Assumptions
 
 - One outlet and one counter per business in phase 1; the model allows more.
+- Single-PC mode (Story 9) is for one counter only. A hotel that needs a second counter or
+  waiter phones moves to a Pi, its own server or the cloud.
 - The counter reaches the server over the hotel's internet or LAN; for the MVP the Pi and the
   laptop sit on Prabha's home network.
 - Menu, taxes, tables and staff are edited only on the dashboard, so editing needs the server
