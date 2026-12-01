@@ -51,5 +51,18 @@ def test_add_missing_adds_only_new_dishes_to_the_demo_hotel():
 
 
 def test_add_missing_refuses_a_real_hotel(business):
-    with pytest.raises(CommandError, match="no business called"):
+    with pytest.raises(CommandError, match="no demo hotel"):
         call_command("load_demo_hotel", "--email", business.owner.email, "--add-missing")
+
+
+@pytest.mark.parametrize("field", ["address", "phone", "gstin", "fssai"])
+def test_add_missing_refuses_a_real_hotel_that_uses_the_demo_name(field):
+    call_command("load_demo_hotel", "--email", "demo@example.com", "--password", "a-long-password")
+    business = Business.objects.get()
+    # The owner kept the demo name but filled in their own details: it is their hotel now.
+    Business.objects.filter(pk=business.pk).update(**{field: "own " + field})
+    MenuItem.objects.filter(business=business, code="59").delete()
+    before = MenuItem.objects.count()
+    with pytest.raises(CommandError, match="no demo hotel"):
+        call_command("load_demo_hotel", "--email", "demo@example.com", "--add-missing")
+    assert MenuItem.objects.count() == before

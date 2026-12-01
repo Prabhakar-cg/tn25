@@ -6,7 +6,8 @@ yet, so it can never touch a real hotel's data.
     python manage.py load_demo_hotel --email demo@example.com --password 'something long'
 
 Run it again with --add-missing to add dishes that a newer version of this file lists to a demo
-hotel made earlier. Only the demo hotel is changed, and only codes it does not have yet are added.
+hotel made earlier. Only the demo hotel is changed (found by all of its demo details, not the
+name alone), and only codes it does not have yet are added.
 """
 
 from __future__ import annotations
@@ -104,6 +105,15 @@ MENU: list[tuple[str, list[tuple[str, str, int, list[tuple[str, str, int]] | Non
     ),
 ]
 DEMO_NAME = "Demo Saravana Hotel"
+# What _create stores. --add-missing changes only a business that still carries all of it, so a
+# real hotel that happens to use the demo name is never touched.
+DEMO_DETAILS = {
+    "name": DEMO_NAME,
+    "address": "12 Gandhi Road, Madurai 625001, Tamil Nadu",
+    "phone": "0452 2345678",
+    "gstin": "33AABCT1332L1ZL",
+    "fssai": "12423000000123",
+}
 AREAS = [("AC hall", ["T1", "T2", "T3", "T4"]), ("Outside", ["T5", "T6", "T7", "T8"])]
 PARCEL_CHARGE_PAISE = 500  # ₹5 box charge on meals and biryani only
 
@@ -136,9 +146,12 @@ class Command(BaseCommand):
             )
         if options["add_missing"]:
             with rls.bypass(), transaction.atomic():
-                demo = Business.objects.filter(owner=user, name=DEMO_NAME).first()
+                demo = Business.objects.filter(owner=user, **DEMO_DETAILS).first()
                 if demo is None:
-                    raise CommandError(f"This login has no business called {DEMO_NAME!r}.")
+                    raise CommandError(
+                        f"This login has no demo hotel made by this command ({DEMO_NAME!r} with "
+                        "its demo address, phone, GSTIN and FSSAI)."
+                    )
                 added = _add_menu(demo, only_missing=True)
             self.stdout.write(self.style.SUCCESS(f"Added {added} menu items to {demo.name}."))
             return
@@ -156,14 +169,7 @@ class Command(BaseCommand):
         )
 
     def _create(self, user: Any, options: dict[str, Any]) -> Business:
-        business = Business.objects.create(
-            owner=user,
-            name=DEMO_NAME,
-            address="12 Gandhi Road, Madurai 625001, Tamil Nadu",
-            phone="0452 2345678",
-            gstin="33AABCT1332L1ZL",
-            fssai="12423000000123",
-        )
+        business = Business.objects.create(owner=user, **DEMO_DETAILS)
         outlet = Outlet.objects.create(business=business, name="Main")
         Counter.objects.create(business=business, outlet=outlet, name="Counter 1", series="A")
         for name, role, pin in (
