@@ -1,4 +1,4 @@
-{% load i18n %}<div class="statusbar" id="status">
+{% load i18n %}<div class="statusbar" id="status" data-cursor="{{ config.cursor }}">
   {% if config.offline_since %}
     <span class="pill off" title="{% translate 'Billing still works.' %}"><span class="dot"></span>{% blocktranslate with since=config.offline_since|date:"H:i" %}Offline since {{ since }}{% endblocktranslate %}</span>
   {% else %}

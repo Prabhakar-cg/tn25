@@ -44,7 +44,6 @@ class BusinessForm(forms.ModelForm[Business]):
             "bill_header",
             "bill_footer",
             "day_cutoff",
-            "tokens_enabled",
             "idle_lock_minutes",
         ]
         widgets = {"day_cutoff": forms.TimeInput(attrs={"type": "time"}, format="%H:%M")}
@@ -246,6 +245,12 @@ class StaffForm(forms.ModelForm[Staff]):
     class Meta:
         model = Staff
         fields = ["name"]
+
+
+class CounterSettingsForm(forms.ModelForm[Counter]):
+    class Meta:
+        model = Counter
+        fields = ["kitchen_tickets", "tokens_enabled"]
 
 
 class CounterForm(forms.ModelForm[Counter]):

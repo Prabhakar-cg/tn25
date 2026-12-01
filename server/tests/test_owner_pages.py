@@ -347,13 +347,12 @@ def test_business_edit_is_audited(owner_client, business):
             "bill_header": "",
             "bill_footer": "Thanks",
             "day_cutoff": "03:00",
-            "tokens_enabled": "on",
             "idle_lock_minutes": "5",
         },
     )
     assert response.status_code == 302
     business.refresh_from_db()
-    assert business.gst_scheme == "composition" and business.tokens_enabled
+    assert business.gst_scheme == "composition"
     event = AuditEvent.objects.get(action="business.changed")
     assert event.after["day_cutoff"] == "03:00"
 

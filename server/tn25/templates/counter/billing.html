@@ -18,6 +18,7 @@
 </div>
 <footer class="keys">
   <span><kbd>F2</kbd> {% translate "General" %}</span><span><kbd>F3</kbd> {% translate "Parcel" %}</span>
+  <span><kbd>F5</kbd> {% translate "Tables" %}</span><span><kbd>F7</kbd> {% translate "Send to kitchen" %}</span><span><kbd>F10</kbd> {% translate "Print table bill" %}</span>
   <span><kbd>F8</kbd> {% translate "Cash received" %}</span><span><kbd>F9</kbd> {% translate "Clear order" %}</span>
   <span><kbd>Esc</kbd> {% translate "Back to the code box" %}</span>
 </footer>
@@ -26,6 +27,7 @@
   <div class="done-card">
     <div class="tick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
     <p class="muted">{% blocktranslate with number=printed.number total=printed.total|inr %}Bill {{ number }} saved: {{ total }}.{% endblocktranslate %}</p>
+    {% if printed.token %}<p class="token-label">{% blocktranslate with token=printed.token %}Token {{ token }}{% endblocktranslate %}</p>{% endif %}
     {% if change %}<p class="change-label">{% translate "Give change" %}</p><p class="change">{{ change|inr }}</p>
     {% else %}<p class="change">{{ printed.total|inr }}</p>{% endif %}
     <div class="done-actions">
@@ -34,7 +36,7 @@
     </div>
   </div>
 </div>
-<iframe id="print-frame" class="print-frame" title="{% translate 'Bill to print' %}" src="{% url 'counter-bill-print' printed.pk %}?auto=1{% if reprint %}&amp;reprint=1{% endif %}" data-reprint="{% url 'counter-bill-print' printed.pk %}?auto=1&amp;reprint=1"></iframe>
+<iframe id="print-frame" class="print-frame" title="{% translate 'Bill to print' %}" src="{% url 'counter-bill-print' printed.pk %}?auto=1{% if reprint %}&amp;reprint=1{% endif %}{% if kot %}&amp;kot={{ kot.pk }}{% endif %}" data-reprint="{% url 'counter-bill-print' printed.pk %}?auto=1&amp;reprint=1"></iframe>
 {% endif %}
 <script>
   function tn25Print() {
@@ -59,7 +61,25 @@
   // menu button or link the cashier moved to on purpose.
   document.body.addEventListener("htmx:afterSettle", function (event) {
     if (event.detail.elt && event.detail.elt.id === "order") { tn25Focus(); }
+    tn25MenuCheck();
   });
+  // The status bar refreshes every few seconds. When a sync has brought menu changes from
+  // the owner pages (an item hidden, a price changed), redraw the item buttons on their own.
+  function tn25MenuCheck() {
+    var status = document.getElementById("status");
+    var menu = document.getElementById("menu");
+    if (!status || !menu || status.dataset.cursor === menu.dataset.cursor) { return; }
+    if (menu.dataset.loading === status.dataset.cursor) { return; }  // already asked
+    if (!menu.dataset.category) { location.reload(); return; }  // the first menu arrived
+    menu.dataset.loading = status.dataset.cursor;
+    var url = "{% url 'counter-billing' %}?category=" + encodeURIComponent(menu.dataset.category);
+    // The new grid carries the new cursor. If the request fails, the old grid stays with its
+    // old cursor and the next status refresh (a few seconds later) asks again.
+    htmx.ajax("GET", url, { target: "#menu", swap: "outerHTML" }).finally(function () {
+      var current = document.getElementById("menu");
+      if (current) { delete current.dataset.loading; }
+    });
+  }
   document.addEventListener("keydown", function (event) {
     if (document.getElementById("printed")) {
       var own = document.activeElement && document.activeElement.closest("button, a");

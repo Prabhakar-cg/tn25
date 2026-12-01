@@ -66,7 +66,7 @@ def test_killing_the_counter_never_breaks_bill_numbers(tmp_path):
         ).fetchone()[0]
         assert incomplete == 0
         unbilled = db.execute(
-            "SELECT COUNT(*) FROM billing_order o WHERE o.status = 'billed' AND NOT EXISTS "
-            "(SELECT 1 FROM billing_bill b WHERE b.order_id = o.id)"
+            "SELECT COUNT(*) FROM billing_order o WHERE o.status IN ('billed', 'paid') "
+            "AND NOT EXISTS (SELECT 1 FROM billing_bill b WHERE b.order_id = o.id)"
         ).fetchone()[0]
         assert unbilled == 0

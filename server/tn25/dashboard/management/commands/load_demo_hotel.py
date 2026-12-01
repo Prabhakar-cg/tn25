@@ -171,7 +171,13 @@ class Command(BaseCommand):
     def _create(self, user: Any, options: dict[str, Any]) -> Business:
         business = Business.objects.create(owner=user, **DEMO_DETAILS)
         outlet = Outlet.objects.create(business=business, name="Main")
-        Counter.objects.create(business=business, outlet=outlet, name="Counter 1", series="A")
+        Counter.objects.create(
+            business=business,
+            outlet=outlet,
+            name="Counter 1",
+            series="A",
+            kitchen_tickets=Counter.KitchenTickets.PRINT,
+        )
         for name, role, pin in (
             ("Owner", Staff.Role.OWNER, options["owner_pin"]),
             ("Priya", Staff.Role.CASHIER, options["cashier_pin"]),

@@ -70,7 +70,7 @@ def test_issue_numbers_totals_and_payment(setup):
     payment = Payment.objects.get(bill=bill)
     assert (payment.amount, payment.received, payment.change) == (bill.total, 30000, 2600)
     order.refresh_from_db()
-    assert order.status == Order.Status.BILLED
+    assert order.status == Order.Status.PAID
 
 
 def test_numbers_are_consecutive_and_never_reused(setup):

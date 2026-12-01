@@ -90,4 +90,9 @@ class Pushed(models.Model):
 
         with transaction.atomic():
             super().save(*args, **kwargs)
-            enqueue(self)
+            if self.push_now():
+                enqueue(self)
+
+    def push_now(self) -> bool:
+        """Whether this save is queued for the server. Rows that wait (order lines) say no."""
+        return True

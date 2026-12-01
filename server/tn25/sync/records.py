@@ -76,6 +76,9 @@ def apply_record(record: dict[str, Any]) -> None:
 PUSHED_MODELS = (
     "billing.Shift",
     "billing.Order",
+    "billing.KitchenTicket",
+    "billing.OrderLine",
+    "billing.KitchenTicketLine",
     "billing.Bill",
     "billing.BillLine",
     "billing.Payment",
@@ -84,6 +87,8 @@ PUSHED_MODELS = (
 )
 # Pushed rows that are never changed once made: a second copy is a duplicate, not an update.
 INSERT_ONLY = {
+    "billing.KitchenTicket",
+    "billing.KitchenTicketLine",
     "billing.Bill",
     "billing.BillLine",
     "billing.Payment",

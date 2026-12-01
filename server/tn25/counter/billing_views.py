@@ -6,6 +6,7 @@ htmx swaps the order panel after each tap so the page never reloads while billin
 
 from __future__ import annotations
 
+import contextlib
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -25,10 +26,19 @@ from django.views.decorators.http import require_POST
 
 from tn25.audit import log as audit
 from tn25.audit.models import AuditEvent
-from tn25.billing import calc
-from tn25.billing.models import Bill, BillType, Order, OrderLine, Shift, SoldOutSwitch
+from tn25.billing import calc, kitchen
+from tn25.billing.kitchen import KitchenError, bill_inputs, live_lines, taking_order
+from tn25.billing.models import (
+    Bill,
+    BillType,
+    KitchenTicket,
+    Order,
+    OrderLine,
+    Shift,
+    SoldOutSwitch,
+)
 from tn25.billing.models import sold_out_keys as _sold_out_keys
-from tn25.billing.services import BillingError, issue_bill, packing_name
+from tn25.billing.services import BillingError, issue_bill, packing_name, record_payment
 from tn25.business.models import Business, Staff
 from tn25.core.businessday import business_day
 from tn25.core.money import rupees_to_paise
@@ -37,9 +47,11 @@ from tn25.counter.cashier import Desk, cashier_view
 from tn25.counter.models import CounterConfig
 from tn25.counter.views import counter_view
 from tn25.menu.models import Category, MenuItem, Variant
+from tn25.seating.models import Table
 
 SESSION_ORDER = "order_id"
 SESSION_TYPE = "bill_type"
+SESSION_TABLE = "table_id"  # the table open on the billing screen; none means walk-in
 _CODE = re.compile(r"^([^\s*]+)\s*(?:\*\s*(\d+))?$")
 
 
@@ -192,12 +204,38 @@ def _sold_out(desk: Desk) -> set[tuple[Any, Any]]:
     return _sold_out_keys(desk.business.pk, _today(desk))
 
 
+def _table(request: HttpRequest, desk: Desk) -> Table | None:
+    table_id = request.session.get(SESSION_TABLE)
+    if not table_id:
+        return None
+    return Table.objects.filter(pk=table_id, business=desk.business).first()
+
+
 def _order(request: HttpRequest, desk: Desk, create: bool = False) -> Order | None:
+    """The open order on the screen: the chosen table's, or the walk-in order in the session.
+
+    A table whose bill is printed has no open order; ``_table_bill`` shows that bill instead.
+    """
+    table = _table(request, desk)
+    if table is not None:
+        taken = taking_order(table)
+        if taken is not None:
+            return taken if taken.status == Order.Status.OPEN else None
+        if not create:
+            return None
+        assert desk.cashier is not None
+        return Order.objects.create(
+            business=desk.business,
+            counter=desk.counter,
+            bill_type=BillType.TABLE,
+            table=table,
+            created_by=desk.cashier,
+        )
     order = None
     order_id = request.session.get(SESSION_ORDER)
     if order_id:
         order = Order.objects.filter(
-            pk=order_id, counter=desk.counter, status=Order.Status.OPEN
+            pk=order_id, counter=desk.counter, status=Order.Status.OPEN, table__isnull=True
         ).first()
     if order is None and create:
         assert desk.cashier is not None
@@ -211,12 +249,36 @@ def _order(request: HttpRequest, desk: Desk, create: bool = False) -> Order | No
     return order
 
 
+def _table_bill(table: Table | None) -> Bill | None:
+    """The printed, unpaid bill holding ``table``, if any."""
+    if table is None:
+        return None
+    taken = taking_order(table)
+    if taken is None or taken.status != Order.Status.BILLED:
+        return None
+    return Bill.objects.filter(order=taken).first()
+
+
 def _panel(request: HttpRequest, desk: Desk, **extra: Any) -> dict[str, Any]:
+    table = _table(request, desk)
     order = _order(request, desk)
-    lines = list(order.lines.all()) if order else []
-    bill_type = order.bill_type if order else request.session.get(SESSION_TYPE, BillType.GENERAL)
+    lines = live_lines(order) if order else []
+    bill_type: str
+    if table is not None:
+        bill_type = BillType.TABLE
+    else:
+        bill_type = (
+            order.bill_type if order else request.session.get(SESSION_TYPE, BillType.GENERAL)
+        )
     composition = desk.business.gst_scheme == Business.GstScheme.COMPOSITION
-    amounts = calc.bill_amounts([line.as_input() for line in lines], bill_type, composition)
+    amounts = calc.bill_amounts([given for _, given in bill_inputs(lines)], bill_type, composition)
+    rounds: dict[Any, int | None] = {}
+    if order is not None:
+        rounds = dict(
+            KitchenTicket.objects.filter(order=order, kind=KitchenTicket.Kind.ROUND).values_list(
+                "pk", "round"
+            )
+        )
     rows = []
     for line in lines:
         packing = line.packing_charge * line.quantity if bill_type == BillType.PARCEL else 0
@@ -226,12 +288,21 @@ def _panel(request: HttpRequest, desk: Desk, **extra: Any) -> dict[str, Any]:
                 "value": line.unit_price * line.quantity,
                 "packing_name": packing_name(line.name) if packing else "",
                 "packing": packing,
+                "round": rounds.get(line.ticket_id),
             }
         )
+    table_bill = _table_bill(table)
+    free_tables: list[Table] = []
+    if table is not None and order is not None:
+        free_tables = [t for t in _visible_tables(desk) if t.pk != table.pk and not _taken(t)]
     return {
         "desk": desk,
         "order": order,
+        "table": table,
+        "table_bill": table_bill,
+        "free_tables": free_tables,
         "rows": rows,
+        "unsent": sum(1 for line in lines if line.ticket_id is None),
         "bill_type": bill_type,
         "bill_types": [
             (BillType.GENERAL, BillType.GENERAL.label, "F2"),
@@ -239,9 +310,21 @@ def _panel(request: HttpRequest, desk: Desk, **extra: Any) -> dict[str, Any]:
         ],
         "amounts": amounts,
         "item_count": sum(line.quantity for line in lines),
-        "quick_cash": quick_cash(amounts.total),
+        "quick_cash": quick_cash(table_bill.total if table_bill else amounts.total),
         **extra,
     }
+
+
+def _visible_tables(desk: Desk) -> list[Table]:
+    return list(
+        Table.objects.filter(business=desk.business, hidden=False, area__hidden=False)
+        .select_related("area")
+        .order_by("area__position", "area__name", "position", "name")
+    )
+
+
+def _taken(table: Table) -> bool:
+    return taking_order(table) is not None
 
 
 NOTES = (10, 20, 50, 100, 200, 500, 2000)  # rupee notes a guest is likely to hand over
@@ -271,9 +354,20 @@ def _add(
     if not desk.config.can_bill:
         return _("Billing is stopped until the PC's clock is corrected.")
     with transaction.atomic():
+        if _table_bill(_table(request, desk)) is not None:
+            return _(
+                "This table's bill is printed. To add items, the bill must be cancelled "
+                "with the owner PIN."
+            )
         order = _order(request, desk, create=True)
         assert order is not None
-        line = order.lines.filter(item=item, variant=variant, note="").order_by("position").first()
+        line = (
+            order.lines.filter(
+                item=item, variant=variant, note="", ticket__isnull=True, removed=False
+            )
+            .order_by("position")
+            .first()
+        )
         if line is not None:
             line.quantity += quantity
             line.save(update_fields=["quantity", "updated_at"])
@@ -308,10 +402,9 @@ def billing(request: HttpRequest, desk: Desk) -> HttpResponse:
         categories[0] if categories else None
     )
     buttons = _buttons(desk.business.pk, current, _sold_out(desk))
-    printed = None
-    if request.GET.get("print"):
-        printed = Bill.objects.filter(pk=request.GET["print"], counter=desk.counter).first()
+    printed = _bill(desk, request.GET.get("print"))
     reprint = request.GET.get("reprint") == "1"
+    kot = _ticket(desk, request.GET.get("kot"))
     context = _panel(request, desk)
     context.update(
         {
@@ -322,6 +415,7 @@ def billing(request: HttpRequest, desk: Desk) -> HttpResponse:
             "buttons": buttons,
             "printed": printed,
             "reprint": reprint,
+            "kot": kot,
             "change": request.GET.get("change"),
         }
     )
@@ -398,12 +492,33 @@ def _search(desk: Desk, text: str) -> list[Button]:
 @require_POST
 @cashier_view()
 def line(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
-    """``action`` is plus, minus, remove or note. Lines are not yet on a bill, so no PIN."""
-    order = _order(request, desk)
-    if order is None:
-        return _render_panel(request, desk)
-    item_line = get_object_or_404(OrderLine, pk=pk, order=order)
+    """``action`` is plus, minus, remove or note. Unsent lines change freely, without a PIN.
+
+    A line already sent to the kitchen stays as sent: plus adds a new line for the next
+    round, and taking it off needs the owner PIN (``remove_sent``).
+    """
     action = request.POST.get("action")
+    # The check and the change run in one transaction (BEGIN IMMEDIATE on the counter), so a
+    # Send to kitchen from another window cannot land between them.
+    with transaction.atomic():
+        order = _order(request, desk)
+        if order is None:
+            return _render_panel(request, desk)
+        item_line = get_object_or_404(OrderLine, pk=pk, order=order, removed=False)
+        sent = item_line.ticket_id is not None
+        if not sent:
+            _change_unsent(item_line, action, request.POST.get("note", ""))
+    if not sent:
+        return _render_panel(request, desk)
+    if action == "plus":
+        error = _add(request, desk, item_line.item, item_line.variant)
+        return _render_panel(request, desk, error=error)
+    return _render_panel(
+        request, desk, error=_("Sent to the kitchen. Removing it needs the owner PIN.")
+    )
+
+
+def _change_unsent(item_line: OrderLine, action: str | None, note: str) -> None:
     if action == "plus":
         item_line.quantity += 1
         item_line.save(update_fields=["quantity", "updated_at"])
@@ -413,9 +528,8 @@ def line(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
     elif action in ("minus", "remove"):
         item_line.delete()
     elif action == "note":
-        item_line.note = request.POST.get("note", "").strip()[:120]
+        item_line.note = note.strip()[:120]
         item_line.save(update_fields=["note", "updated_at"])
-    return _render_panel(request, desk)
 
 
 @require_POST
@@ -423,6 +537,7 @@ def line(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
 def bill_type(request: HttpRequest, desk: Desk) -> HttpResponse:
     chosen = request.POST.get("type")
     if chosen in (BillType.GENERAL, BillType.PARCEL):
+        request.session.pop(SESSION_TABLE, None)  # back to the walk-in order
         request.session[SESSION_TYPE] = chosen
         order = _order(request, desk)
         if order is not None:
@@ -434,16 +549,21 @@ def bill_type(request: HttpRequest, desk: Desk) -> HttpResponse:
 @require_POST
 @cashier_view()
 def clear(request: HttpRequest, desk: Desk) -> HttpResponse:
-    order = _order(request, desk)
-    if order is not None and request.POST.get("order") != str(order.pk):
-        # Another tab changed the ticket since this one was drawn: show it, clear nothing.
-        return _render_panel(
-            request, desk, error=_("The order changed in another window. Check it first.")
-        )
-    if order is not None:
-        order.status = Order.Status.DISCARDED
-        order.save(update_fields=["status", "updated_at"])
-    request.session.pop(SESSION_ORDER, None)
+    error = ""
+    with transaction.atomic():  # check and discard together, as in ``line``
+        order = _order(request, desk)
+        if order is not None and request.POST.get("order") != str(order.pk):
+            # Another tab changed the ticket since this one was drawn: show it, clear nothing.
+            error = _("The order changed in another window. Check it first.")
+        elif order is not None and any(line.ticket_id for line in live_lines(order)):
+            error = _("Items were sent to the kitchen. Remove them with the owner PIN first.")
+        elif order is not None:
+            order.status = Order.Status.DISCARDED
+            order.save(update_fields=["status", "updated_at"])
+    if error:
+        return _render_panel(request, desk, error=error)
+    if order is None or order.table_id is None:
+        request.session.pop(SESSION_ORDER, None)
     return _render_panel(request, desk)
 
 
@@ -454,27 +574,22 @@ def pay(request: HttpRequest, desk: Desk) -> HttpResponse:
     order = _order(request, desk)
     if order is None:
         return _render_panel(request, desk, error=_("Add at least one item."))
+    if order.bill_type == BillType.TABLE:
+        return _render_panel(request, desk, error=_("Print the table's bill first."))
     if not desk.config.can_bill:
         return _render_panel(
             request, desk, error=_("Billing is stopped until the PC's clock is corrected.")
         )
-    received = None
-    typed = request.POST.get("received", "").replace(",", "").replace("₹", "").strip()
-    if typed:
-        try:
-            received = rupees_to_paise(typed)
-        except (TypeError, ValueError):
-            return _render_panel(request, desk, error=_("Enter the cash received like 500."))
-    shown = request.POST.get("total", "")
-    # At most 12 digits (₹100 crore in paise is 11), so int() below cannot fail.
-    plain = shown.isascii() and shown.isdigit() and len(shown) <= 12
-    if not plain or request.POST.get("order") != str(order.pk):
-        # The total and order on screen are required, so a page from before the order changed
-        # (or an old tab without these fields) cannot issue a bill the cashier did not see.
+    received, error = _received(request)
+    if error:
+        return _render_panel(request, desk, error=error)
+    # The total and order on screen are required, so a page from before the order changed
+    # (or an old tab without these fields) cannot issue a bill the cashier did not see.
+    expected = _shown_total(request)
+    if expected is None or request.POST.get("order") != str(order.pk):
         return _render_panel(
             request, desk, error=_("The order changed. Check the new total and pay again.")
         )
-    expected = int(shown)
     assert desk.cashier is not None and desk.shift is not None
     try:
         issued = issue_bill(
@@ -484,12 +599,264 @@ def pay(request: HttpRequest, desk: Desk) -> HttpResponse:
         return _render_panel(request, desk, error=str(exc))
     request.session.pop(SESSION_ORDER, None)
     request.session.pop(SESSION_TYPE, None)  # each new order starts as General
-    target = f"{reverse('counter-billing')}?print={issued.bill.pk}"
-    if issued.change is not None:
-        target += f"&change={issued.change}"
+    return _done("counter-billing", issued.bill, issued.change, issued.ticket)
+
+
+def _shown_total(request: HttpRequest) -> int | None:
+    """The total on the cashier's screen, or None when it is missing or not plain digits."""
+    shown = request.POST.get("total", "")
+    # At most 12 digits (₹100 crore in paise, 10^11, is 12 digits), so int() cannot fail.
+    if shown.isascii() and shown.isdigit() and len(shown) <= 12:
+        return int(shown)
+    return None
+
+
+def _received(request: HttpRequest) -> tuple[int | None, str]:
+    """Cash received as typed (optional), and an error message if it is not an amount."""
+    typed = request.POST.get("received", "").replace(",", "").replace("₹", "").strip()
+    if not typed:
+        return None, ""
+    try:
+        return rupees_to_paise(typed), ""
+    except (TypeError, ValueError):
+        return None, _("Enter the cash received like 500.")
+
+
+def _done(
+    page: str,
+    bill: Bill | None = None,
+    change: int | None = None,
+    ticket: KitchenTicket | None = None,
+    paid: bool = False,
+) -> HttpResponse:
+    """Load ``page`` showing what was saved, printing the bill and/or kitchen ticket."""
+    query = []
+    if bill is not None:
+        query.append(f"{'paid' if paid else 'print'}={bill.pk}")
+    if change is not None:
+        query.append(f"change={change}")
+    if ticket is not None:
+        query.append(f"kot={ticket.pk}")
     response = HttpResponse(status=204)
-    response["HX-Redirect"] = target
+    response["HX-Redirect"] = reverse(page) + ("?" + "&".join(query) if query else "")
     return response
+
+
+# Tables and kitchen (US4) ----------------------------------------------------------------
+
+
+def _bill(desk: Desk, bill_id: str | None) -> Bill | None:
+    """This counter's bill named in the address, or None."""
+    try:
+        pk = UUID(bill_id or "")
+    except ValueError:
+        return None
+    return Bill.objects.filter(pk=pk, counter=desk.counter).first()
+
+
+def _ticket(desk: Desk, ticket_id: str | None) -> KitchenTicket | None:
+    """This counter's kitchen ticket named in the address, or None."""
+    try:
+        pk = UUID(ticket_id or "")
+    except ValueError:
+        return None
+    return KitchenTicket.objects.filter(pk=pk, counter=desk.counter).first()
+
+
+def _same_order(request: HttpRequest, order: Order | None) -> bool:
+    """The order the cashier's screen was drawn for is still the one open."""
+    return order is not None and request.POST.get("order") == str(order.pk)
+
+
+@require_POST
+@cashier_view()
+def send(request: HttpRequest, desk: Desk) -> HttpResponse:
+    """Send to kitchen: one ticket with only the new lines, then back to the tables."""
+    order = _order(request, desk)
+    if not _same_order(request, order):
+        return _render_panel(request, desk, error=_("The order changed. Check it first."))
+    assert order is not None and desk.cashier is not None
+    try:
+        ticket = kitchen.send_to_kitchen(order, desk.cashier)
+    except KitchenError as exc:
+        return _render_panel(request, desk, error=str(exc))
+    return _done("counter-tables", ticket=ticket)
+
+
+@require_POST
+@cashier_view()
+def print_table_bill(request: HttpRequest, desk: Desk) -> HttpResponse:
+    """Print bill for a table: issued unpaid, unsent items sent with it (US4 scenario 4)."""
+    order = _order(request, desk)
+    expected = _shown_total(request)
+    if not _same_order(request, order) or expected is None:
+        return _render_panel(
+            request, desk, error=_("The order changed. Check the new total and print again.")
+        )
+    assert order is not None and desk.cashier is not None and desk.shift is not None
+    if order.bill_type != BillType.TABLE:
+        return _render_panel(request, desk, error=_("Only table bills are printed before cash."))
+    if not desk.config.can_bill:
+        return _render_panel(
+            request, desk, error=_("Billing is stopped until the PC's clock is corrected.")
+        )
+    try:
+        issued = issue_bill(order, desk.shift, desk.cashier, expected_total=expected, pay=False)
+    except BillingError as exc:
+        return _render_panel(request, desk, error=str(exc))
+    return _done("counter-tables", issued.bill, ticket=issued.ticket)
+
+
+@require_POST
+@cashier_view()
+def table_cash(request: HttpRequest, desk: Desk) -> HttpResponse:
+    """Record cash for a printed table bill; the table becomes free (US4 scenario 5)."""
+    bill = _table_bill(_table(request, desk))
+    if bill is None or request.POST.get("bill") != str(bill.pk):
+        return _render_panel(request, desk, error=_("This bill is already paid."))
+    received, error = _received(request)
+    if error:
+        return _render_panel(request, desk, error=error)
+    try:
+        paid = record_payment(bill, received)
+    except BillingError as exc:
+        return _render_panel(request, desk, error=str(exc))
+    request.session.pop(SESSION_TABLE, None)
+    return _done("counter-tables", paid.bill, paid.change, paid=True)
+
+
+@require_POST
+@cashier_view()
+def remove_sent(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
+    """Take a sent item off with the owner PIN and a reason; a CANCELLED ticket prints."""
+    order = _order(request, desk)
+    if order is None:
+        return _render_panel(request, desk)
+    item_line = get_object_or_404(OrderLine, pk=pk, order=order, removed=False)
+    try:
+        quantity = int(request.POST.get("quantity", "1"))
+    except ValueError:
+        quantity = 0
+    reason = request.POST.get("reason", "")
+    if not reason.strip():
+        return _render_panel(request, desk, error=_("Write the reason for removing it."))
+    approver = desks.owner_approval(desk.config, desk.counter, request.POST.get("pin", ""))
+    if approver is None:
+        if desks.pin_locked(desk.config):
+            error = _("Too many wrong PINs. Try again in 5 minutes.")
+        else:
+            error = _("Wrong owner PIN.")
+        return _render_panel(request, desk, error=error)
+    assert desk.cashier is not None
+    try:
+        ticket = kitchen.remove_sent(
+            item_line, quantity, desk.cashier, approver, reason, desk.counter
+        )
+    except KitchenError as exc:
+        return _render_panel(request, desk, error=str(exc))
+    return _render_panel(request, desk, kot=ticket if desk.counter.prints_kitchen else None)
+
+
+@require_POST
+@cashier_view()
+def move(request: HttpRequest, desk: Desk) -> HttpResponse:
+    """Move the table's order to a free table (US4 scenario 6)."""
+    order = _order(request, desk)
+    if not _same_order(request, order):
+        return _render_panel(request, desk, error=_("The order changed. Check it first."))
+    assert order is not None and desk.cashier is not None
+    table = None
+    with contextlib.suppress(ValueError):
+        chosen = UUID(request.POST.get("table", ""))
+        table = Table.objects.filter(pk=chosen, business=desk.business).first()
+    if table is None:
+        return _render_panel(request, desk, error=_("Choose a free table."))
+    try:
+        kitchen.move_order(order, table, desk.cashier, desk.counter)
+    except KitchenError as exc:
+        return _render_panel(request, desk, error=str(exc))
+    request.session[SESSION_TABLE] = str(table.pk)
+    return _render_panel(request, desk, notice=_("Moved to %(table)s.") % {"table": table.name})
+
+
+@cashier_view()
+def tables(request: HttpRequest, desk: Desk) -> HttpResponse:
+    """Each table: free, ordering or bill printed, with total and minutes open (scenario 1)."""
+    now = timezone.now()
+    composition = desk.business.gst_scheme == Business.GstScheme.COMPOSITION
+    visible = _visible_tables(desk)
+    orders = {
+        order.table_id: order
+        for order in Order.objects.filter(
+            business=desk.business, table__isnull=False, status__in=Order.TAKEN
+        ).order_by("created_at")
+    }
+    bills = {
+        bill.order_id: bill
+        for bill in Bill.objects.filter(
+            order__in=[o for o in orders.values() if o.status == "billed"]
+        )
+    }
+    lines_of: dict[Any, list[OrderLine]] = {}
+    for one in OrderLine.objects.filter(
+        order__in=[o for o in orders.values() if o.status == Order.Status.OPEN], removed=False
+    ).order_by("position", "created_at"):
+        lines_of.setdefault(one.order_id, []).append(one)  # one query for every open table
+    areas: dict[Any, dict[str, Any]] = {}
+    for table in visible:
+        order = orders.get(table.pk)
+        state, total, minutes = "free", 0, None
+        if order is not None:
+            minutes = max(0, int((now - order.created_at).total_seconds() // 60))
+            bill = bills.get(order.pk)
+            if order.status == Order.Status.BILLED and bill is not None:
+                state, total = "billed", bill.total
+            else:
+                state = "ordering"
+                inputs = [given for _, given in bill_inputs(lines_of.get(order.pk, []))]
+                total = calc.bill_amounts(inputs, BillType.TABLE, composition).total
+        area = areas.setdefault(table.area_id, {"area": table.area, "tables": []})
+        area["tables"].append({"table": table, "state": state, "total": total, "minutes": minutes})
+    printed = _bill(desk, request.GET.get("print"))
+    paid = _bill(desk, request.GET.get("paid"))
+    kot = _ticket(desk, request.GET.get("kot"))
+    return render(
+        request,
+        "counter/tables.html",
+        {
+            "desk": desk,
+            "config": desk.config,
+            "areas": list(areas.values()),
+            "printed": printed,
+            "paid": paid,
+            "kot": kot,
+            "change": request.GET.get("change"),
+        },
+    )
+
+
+@require_POST
+@cashier_view()
+def table_open(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
+    table = get_object_or_404(Table, pk=pk, business=desk.business)
+    request.session[SESSION_TABLE] = str(table.pk)
+    return redirect("counter-billing")
+
+
+@xframe_options_sameorigin  # printed from a hidden frame
+@cashier_view(needs_shift=False)
+def kitchen_print(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
+    ticket = get_object_or_404(KitchenTicket, pk=pk, counter=desk.counter)
+    return render(
+        request,
+        "counter/kitchen_print.html",
+        {
+            "desk": desk,
+            "ticket": ticket,
+            "width": desk.config.paper_width_mm,
+            "auto": request.GET.get("auto") == "1",
+        },
+    )
 
 
 # Printing and recent bills ---------------------------------------------------------------
@@ -536,6 +903,7 @@ def bill_print(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
                 for bl in bill.lines.all()
             ],
             "payment": bill.payments.first(),
+            "ticket": _ticket(desk, request.GET.get("kot")),
             "by_rate": _by_rate(bill),
             "width": desk.config.paper_width_mm,
             "auto": request.GET.get("auto") == "1",

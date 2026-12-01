@@ -235,3 +235,42 @@ table.data tr.is-off td:first-child { color: var(--muted); }
 .signin-card { padding: 24px 26px; }
 .people { margin-bottom: 14px; }
 .counter .person { padding: 12px 8px; }
+
+/* Tables (M3) */
+.area { margin-bottom: 18px; }
+.area-name { margin: 0 0 8px; font-size: 15px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .05em; }
+.table-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.table-grid form { margin: 0; }
+.counter .table-card { width: 100%; min-height: 104px; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; padding: 12px 14px; background: var(--surface); border: 1.5px solid var(--line); border-radius: var(--radius); color: var(--ink); text-align: left; box-shadow: var(--shadow); }
+.counter .table-card:hover { border-color: var(--ink-2); }
+.table-name { font: 700 22px/1.1 var(--font-display); }
+.table-state { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.table-total { margin-top: auto; font-weight: 650; font-variant-numeric: tabular-nums; }
+.table-time { font-size: 12px; color: var(--muted); }
+.counter .table-card.ordering { border-color: var(--sun); background: #fff8ec; }
+.counter .table-card.ordering .table-state { color: var(--warn); }
+.counter .table-card.billed { border-color: var(--brand); background: var(--brand-soft); }
+.counter .table-card.billed .table-state { color: var(--brand-deep); }
+.done-actions.single { grid-template-columns: 1fr; }
+.token-label { margin-top: 10px !important; font: 700 22px var(--font-display); }
+.counter .alert.good { background: var(--good-soft); color: var(--good); }
+.counter .segmented .table-tab { background: var(--sun) !important; color: #3d2600 !important; }
+.round { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px; font-size: 11px; font-weight: 700; background: var(--brand-soft); color: var(--brand-deep); vertical-align: middle; }
+.line.sent .line-name { color: var(--ink-2); }
+.line.sent .line-sub { flex-wrap: wrap; }
+.void[open] { flex-basis: 100%; order: 10; }
+.void[open] summary { display: none; }
+.void summary { list-style: none; cursor: pointer; }
+.void summary::-webkit-details-marker { display: none; }
+.void-form { display: grid; grid-template-columns: 70px 1fr 90px auto; align-items: end; gap: 8px; margin-top: 4px; padding: 10px; background: var(--bad-soft); border-radius: var(--radius-s); }
+.void-form p { grid-column: 1 / -1; }
+.void-form p { margin: 0; font-size: 12.5px; }
+.void-form label { display: grid; gap: 3px; }
+.counter .void-form input { padding: 7px 9px; font: inherit; border: 1px solid var(--line-2); border-radius: 7px; }
+.table-actions { display: grid; gap: 8px; }
+.table-actions form { margin: 0; }
+.counter .send-btn { width: 100%; padding: 12px; font-weight: 600; }
+.move summary { list-style: none; text-align: center; }
+.move-form { display: flex; gap: 6px; margin-top: 6px; }
+.counter .move-form select { flex: 1; font: inherit; padding: 6px 8px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--surface); }
+.empty.billed { gap: 10px; color: var(--ink-2); }

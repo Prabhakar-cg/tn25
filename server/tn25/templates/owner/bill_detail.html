@@ -15,8 +15,11 @@
     {% endfor %}
     <tr><th>{% translate "Total" %}</th><td></td><td></td><td></td><td class="num">{{ bill.taxable|inr }}</td><td class="num">{{ bill.cgst|inr }}</td><td class="num">{{ bill.sgst|inr }}</td><th class="num">{{ bill.total|inr }}</th></tr>
   </table>
+  {% if bill.token %}<p>{% blocktranslate with token=bill.token %}Token {{ token }}{% endblocktranslate %}</p>{% endif %}
   {% for payment in payments %}
   <p>{{ payment.get_method_display }}: {{ payment.amount|inr }}{% if payment.received %} · {% translate "received" %} {{ payment.received|inr }} · {% translate "change" %} {{ payment.change|inr }}{% endif %}</p>
+  {% empty %}
+  <p class="muted">{% translate "Printed for the guests, not paid yet." %}</p>
   {% endfor %}
 </div>
 {% endblock %}

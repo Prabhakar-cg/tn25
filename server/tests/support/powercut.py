@@ -43,7 +43,7 @@ def issue() -> None:
             OrderLine.objects.create(
                 business_id=shift.business_id, order=order, item=item, name=item.name,
                 unit_price=item.price, gst_rate_bp=item.gst_rate_bp, quantity=position + 1,
-                position=position,
+                position=position, note=f"note {position}",
             )  # fmt: skip
         issue_bill(order, shift, cashier)
 

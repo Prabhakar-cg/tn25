@@ -433,7 +433,38 @@ def counters(request: HttpRequest, business: Business) -> HttpResponse:
         counter.save()
         messages.success(request, _("Counter added."))
         return redirect("owner-counters")
-    return render(request, "owner/counters.html", {"counters": rows, "form": form})
+    settings_forms = [(c, forms.CounterSettingsForm(instance=c, prefix=str(c.pk))) for c in rows]
+    return render(
+        request,
+        "owner/counters.html",
+        {"counters": settings_forms, "form": form},
+    )
+
+
+@require_POST
+@owner_view
+def counter_settings(request: HttpRequest, business: Business, pk: str) -> HttpResponse:
+    """Kitchen tickets and tokens for one counter (T323). Counters pull the change."""
+    counter = get_object_or_404(Counter, pk=pk, business=business)
+    old = {"kitchen_tickets": counter.kitchen_tickets, "tokens_enabled": counter.tokens_enabled}
+    form = forms.CounterSettingsForm(request.POST, instance=counter, prefix=str(counter.pk))
+    if form.is_valid():
+        form.save()
+        new = {"kitchen_tickets": counter.kitchen_tickets, "tokens_enabled": counter.tokens_enabled}
+        before, after = audit.changes(old, new)
+        if after:
+            audit.record(
+                business.id,
+                "counter.changed",
+                counter,
+                user=request.user,
+                before=before,
+                after=after,
+            )
+        messages.success(request, _("Counter settings saved."))
+    else:
+        messages.error(request, _("Check the counter settings."))
+    return redirect("owner-counters")
 
 
 @require_POST
