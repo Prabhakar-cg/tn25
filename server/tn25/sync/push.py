@@ -35,7 +35,15 @@ REFUSED = "refused"  # made after this counter was unpaired: the counter keeps i
 
 
 class RejectedError(Exception):
-    pass
+    """An entry the server will never store. ``reason`` is written for the counter's screen.
+
+    Only ``reason`` is sent back, never the text of another exception, so database or
+    library errors stay in the server log.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 @dataclass
@@ -49,7 +57,7 @@ class Batch:
         try:
             status = self._apply(entry)
         except RejectedError as exc:
-            return {"id": str(entry_id), "status": REJECTED, "detail": str(exc)}
+            return {"id": str(entry_id), "status": REJECTED, "detail": exc.reason}
         return {"id": str(entry_id), "status": status}
 
     def _apply(self, entry: Any) -> str:
