@@ -6,8 +6,10 @@ from datetime import timedelta
 from unittest import mock
 
 import pytest
+from django.db import connection
 from django.db.models import QuerySet
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from hypothesis import HealthCheck, given
 from hypothesis import settings as hyp_settings
@@ -504,6 +506,60 @@ def test_database_errors_are_logged_not_sent_to_the_counter(client, token, rows,
     assert result["status"] == "rejected"
     assert "secret" not in result["detail"]
     assert "secret" in caplog.text
+
+
+def test_a_passing_database_failure_is_retried_not_rejected(client, token, rows):
+    from django.db import OperationalError
+
+    from tn25.sync import push as server_push
+
+    batch = [entry(row) for row in rows]
+    real_store = server_push.Batch._store
+    calls = 0
+
+    def fails_once(self, *args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 3:  # the bill, after its shift and order went in
+            raise OperationalError("could not obtain lock")
+        return real_store(self, *args, **kwargs)
+
+    with mock.patch.object(server_push.Batch, "_store", fails_once):
+        response = send(client, token, batch)
+    assert response.status_code == 503
+    assert "lock" not in response.content.decode()
+    assert not Bill.objects.exists()  # nothing of the batch is kept
+    assert not ReceivedEntry.objects.exists()
+    # Storage is back: the counter sends the same batch again and it all goes in.
+    assert statuses(send(client, token, batch)) == ["accepted"] * len(rows)
+    assert Bill.objects.count() == 1
+
+
+def test_a_passing_failure_leaves_the_counter_outbox_waiting(config, business):
+    queue(2, business)
+    busy = FakeServer(fail=SyncError("The server is busy.", status=503))
+    with pytest.raises(SyncError):
+        push.push(config, busy)
+    config.refresh_from_db()
+    assert config.waiting == 2
+    assert not OutboxEntry.objects.filter(rejected_at__isnull=False).exists()
+    assert config.next_push_at is not None
+    assert push.push(config, FakeServer()) == 2
+    assert config.waiting == 0
+
+
+@pytest.mark.skipif(
+    not connection.features.has_select_for_update, reason="row locks are PostgreSQL only"
+)
+def test_an_update_locks_the_row_before_checking_for_a_newer_copy(client, token, rows):
+    shift = rows[0]
+    assert statuses(send(client, token, [entry(shift, seq=1)])) == ["accepted"]
+    with CaptureQueriesContext(connection) as queries:
+        assert statuses(send(client, token, [entry(shift, seq=2)])) == ["accepted"]
+    sql = [q["sql"] for q in queries.captured_queries]
+    lock = next(i for i, q in enumerate(sql) if "FOR UPDATE" in q and "billing_shift" in q)
+    newer = next(i for i, q in enumerate(sql) if "sync_receivedentry" in q and '"seq" >' in q)
+    assert lock < newer
 
 
 def test_a_created_at_without_time_zone_rejects_only_that_entry(client, token, rows):

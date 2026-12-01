@@ -17,7 +17,7 @@ from typing import Any
 from django.apps import apps
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import DatabaseError, models, transaction
+from django.db import DatabaseError, OperationalError, models, transaction
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
@@ -47,6 +47,11 @@ class RejectedError(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+class RetryLaterError(Exception):
+    """The database failed for a passing reason (a lock timeout, a lost connection). The whole
+    batch is answered "try again later", so the counter keeps every entry and backs off."""
 
 
 @dataclass
@@ -108,9 +113,12 @@ class Batch:
             # The database's message stays in the server log; the counter gets a plain reason.
             # entry_id is a parsed UUID and the label comes from the app registry; the error
             # text may echo pushed values, so line breaks are taken out before logging.
+            error = str(exc).replace("\r", " ").replace("\n", " ")
+            if isinstance(exc, OperationalError):
+                logger.warning("Push entry %s (%s) to retry: %s", entry_id, label, error)
+                raise RetryLaterError from exc
             if received.exists():
                 return DUPLICATE  # the same entry, stored by a resend running at the same time
-            error = str(exc).replace("\r", " ").replace("\n", " ")
             logger.warning("Push entry %s (%s) not stored: %s", entry_id, model._meta.label, error)
             raise RejectedError(_("The server could not store this entry.")) from exc
         if status == ACCEPTED:
@@ -167,7 +175,9 @@ class Batch:
         values: dict[str, Any],
     ) -> str:
         rows = model._default_manager.filter(pk=object_id, business_id=self.token.business_id)
-        exists = rows.exists()
+        # Lock the row first, so a push of a newer copy running at the same time waits here
+        # and then sees this one's receipt, instead of both passing the "newer" check.
+        exists = bool(list(rows.select_for_update().values_list("pk", flat=True)))
         if exists and label in INSERT_ONLY:
             return DUPLICATE
         if exists:

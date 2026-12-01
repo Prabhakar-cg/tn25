@@ -22,7 +22,7 @@ from rest_framework.views import APIView
 
 from tn25.core import rls
 from tn25.sync.models import DeviceToken, Pairing, digest, normalise_code
-from tn25.sync.push import MAX_BATCH, Batch
+from tn25.sync.push import MAX_BATCH, Batch, RetryLaterError
 from tn25.sync.records import pulled_models, to_record
 
 MAX_PAGE = 500
@@ -234,6 +234,13 @@ class PushView(APIView):
             )
         token: DeviceToken = request.auth  # type: ignore[assignment]
         batch = Batch(token)
-        with rls.business_scope(token.business_id), transaction.atomic():
-            results = [batch.result(entry) for entry in entries]
+        try:
+            with rls.business_scope(token.business_id), transaction.atomic():
+                results = [batch.result(entry) for entry in entries]
+        except RetryLaterError:
+            # Nothing of this batch is kept; the counter keeps it all and tries again later.
+            return Response(
+                {"detail": _("The server is busy. The counter will send these again.")},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         return Response({"results": results, "server_time": timezone.now().isoformat()})

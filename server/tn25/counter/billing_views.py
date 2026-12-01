@@ -466,7 +466,9 @@ def pay(request: HttpRequest, desk: Desk) -> HttpResponse:
         except (TypeError, ValueError):
             return _render_panel(request, desk, error=_("Enter the cash received like 500."))
     shown = request.POST.get("total", "")
-    if not (shown.isascii() and shown.isdigit()) or request.POST.get("order") != str(order.pk):
+    # At most 12 digits (₹100 crore in paise is 11), so int() below cannot fail.
+    plain = shown.isascii() and shown.isdigit() and len(shown) <= 12
+    if not plain or request.POST.get("order") != str(order.pk):
         # The total and order on screen are required, so a page from before the order changed
         # (or an old tab without these fields) cannot issue a bill the cashier did not see.
         return _render_panel(

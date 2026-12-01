@@ -131,10 +131,15 @@ def _pull(config: CounterConfig, client: Puller | None = None) -> int:
     config.last_sync_at = timezone.now()
     config.offline_since = None
     config.last_error = ""
+    # The cursor only moves forward, so a pull overtaken by a newer one (after its claim went
+    # stale) cannot take the stored cursor back.
+    CounterConfig.objects.filter(pk=config.pk, cursor__lt=config.cursor).update(
+        cursor=config.cursor
+    )
     # Only the fields a pull owns, so a PIN lockout or push result saved meanwhile is kept.
     config.save(
         update_fields=[
-            "last_attempt_at", "cursor", "clock_drift_seconds", "clock_checked_at",
+            "last_attempt_at", "clock_drift_seconds", "clock_checked_at",
             "clock_checked_mono", "clock_seen_mono", "clock_boot_id", "first_pull_done",
             "last_sync_at", "offline_since", "last_error",
         ]

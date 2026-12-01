@@ -272,6 +272,26 @@ def test_a_finished_pull_releases_only_its_own_claim(db, takeover):
     assert CounterConfig.load().pulling_since == later
 
 
+@hyp_settings(suppress_health_check=[HealthCheck.function_scoped_fixture], deadline=None)
+@given(
+    mine=st.integers(min_value=0, max_value=10**9), theirs=st.integers(min_value=0, max_value=10**9)
+)
+def test_the_stored_cursor_never_moves_back(db, mine, theirs):
+    """A pull overtaken by a newer one keeps whichever cursor is further on."""
+    config = paired()
+    CounterConfig.objects.update(cursor=0, pulling_since=None)
+
+    def overtaken(cursor):
+        CounterConfig.objects.update(cursor=theirs)  # the newer pull saved its cursor first
+        return {"records": [], "cursor": mine, "more": False,
+                "server_time": timezone.now().isoformat()}  # fmt: skip
+
+    client = mock.Mock()
+    client.pull.side_effect = overtaken
+    counter_sync.pull(config, client)
+    assert CounterConfig.load().cursor == max(mine, theirs)
+
+
 def test_sync_now_pressed_during_a_pull_is_kept(db):
     config = paired()
     config.sync_requested = True

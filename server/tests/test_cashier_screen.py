@@ -502,7 +502,9 @@ def test_every_print_after_the_first_is_an_audited_reprint(client, on_shift):
     assert AuditEvent.objects.filter(action="bill.printed").count() == 1
 
 
-@pytest.mark.parametrize("shown", [None, "", "abc", "-100", "63.00", "\u00b2", "\u0663"])
+@pytest.mark.parametrize(
+    "shown", [None, "", "abc", "-100", "63.00", "\u00b2", "\u0663", "9" * 13, "9" * 5000]
+)
 def test_pay_needs_the_total_on_screen(client, on_shift, shown):
     hx(client, "/counter/bill/code/", {"code": "1"})
     data = {"order": str(open_order().pk)}
