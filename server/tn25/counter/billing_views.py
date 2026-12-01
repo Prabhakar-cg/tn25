@@ -24,6 +24,7 @@ from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
 
 from tn25.audit import log as audit
+from tn25.audit.models import AuditEvent
 from tn25.billing import calc
 from tn25.billing.models import Bill, BillType, Order, OrderLine, Shift, SoldOutSwitch
 from tn25.billing.models import sold_out_keys as _sold_out_keys
@@ -464,9 +465,14 @@ def pay(request: HttpRequest, desk: Desk) -> HttpResponse:
             received = rupees_to_paise(typed)
         except (TypeError, ValueError):
             return _render_panel(request, desk, error=_("Enter the cash received like 500."))
-    expected = None
-    if request.POST.get("total", "").isdigit():
-        expected = int(request.POST["total"])
+    shown = request.POST.get("total", "")
+    if not shown.isdigit():
+        # The total on screen is required, so a page from before the order changed (or an old
+        # tab without this field) cannot issue a bill the cashier did not see.
+        return _render_panel(
+            request, desk, error=_("The order changed. Check the new total and pay again.")
+        )
+    expected = int(shown)
     assert desk.cashier is not None and desk.shift is not None
     try:
         issued = issue_bill(
@@ -494,15 +500,22 @@ def bill_print(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
     if desk.shift is None or bill.shift_id != desk.shift.pk:
         # Reprints from earlier shifts need the owner PIN (M4).
         return HttpResponse(_("Bills from earlier shifts are reprinted with the owner PIN."))
-    if request.GET.get("reprint") == "1":
-        audit.record(
-            desk.business.pk,
-            "bill.reprinted",
-            bill,
-            staff=desk.cashier,
-            counter=desk.counter,
-            after={"number": bill.number},
-        )
+    # The first print of a bill is recorded as bill.printed; every later request for it,
+    # including a refresh of the billing screen, is a reprint and recorded as one.
+    printed_before = AuditEvent.objects.filter(
+        business_id=desk.business.pk,
+        action__in=("bill.printed", "bill.reprinted"),
+        object_type=Bill._meta.label,
+        object_id=str(bill.pk),
+    ).exists()
+    audit.record(
+        desk.business.pk,
+        "bill.reprinted" if printed_before else "bill.printed",
+        bill,
+        staff=desk.cashier,
+        counter=desk.counter,
+        after={"number": bill.number},
+    )
     return render(
         request,
         "counter/bill_print.html",

@@ -1,13 +1,16 @@
 """Issuing bills: numbers, frozen copies, payments and immutability (FR-019, FR-021)."""
 
 from datetime import UTC, datetime, timedelta
+from unittest import mock
 
 import pytest
 from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.utils import timezone
+from hypothesis import given
+from hypothesis import strategies as st
 
 from tn25.billing.models import Bill, BillLine, Order, OrderLine, Payment, Shift
-from tn25.billing.services import BillingError, issue_bill
+from tn25.billing.services import NAME_LIMIT, BillingError, issue_bill, packing_name
 from tn25.business.models import Business, Counter, Staff
 from tn25.menu.models import Category, MenuItem, Variant
 
@@ -175,3 +178,35 @@ def test_one_open_shift_per_counter(setup):
             business=s["business"], counter=s["counter"], business_day=NOV.date(),
             opened_by=s["cashier"], opening_cash=0,
         )  # fmt: skip
+
+
+LONGER_SUFFIX = "%(name)s (பார்சல் பேக்கிங் கட்டணம் - parcel box charge)"
+
+
+@given(
+    name=st.text(min_size=1, max_size=115),
+    template=st.sampled_from(["%(name)s (packing)", LONGER_SUFFIX]),
+)
+def test_a_packing_name_always_fits_a_bill_line(name, template):
+    """Property: in any language, the packing line name fits BillLine.name and keeps its
+    suffix, so the bill can always be saved and pushed."""
+    with mock.patch("tn25.billing.services._", lambda text: template):
+        packed = packing_name(name)
+    assert len(packed) <= NAME_LIMIT == BillLine._meta.get_field("name").max_length
+    assert packed.endswith(template.replace("%(name)s", ""))
+
+
+def test_a_long_parcel_line_is_saved_with_a_translated_suffix(setup):
+    s = setup
+    s["dosa"].name = ("Special " + "Ghee Roast Masala Dosa " * 4)[:80]  # the longest allowed
+    s["dosa"].save()
+    s["half"].name = "Half plate with extra chutney 32"
+    s["half"].packing_charge = 500
+    s["half"].save()
+    assert len(s["dosa"].name) == 80 and len(s["half"].name) == 32
+    order = order_with(s, (s["dosa"], 1, s["half"]), bill_type="parcel")
+    with mock.patch("tn25.billing.services._", lambda text: LONGER_SUFFIX):
+        bill = issue_bill(order, s["shift"], s["cashier"], now=NOV).bill
+    packing = bill.lines.get(is_packing=True)
+    assert len(packing.name) <= NAME_LIMIT
+    assert packing.name.endswith("parcel box charge)")

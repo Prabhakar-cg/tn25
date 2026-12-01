@@ -29,6 +29,7 @@ from tn25.counter.client import SyncError
 from tn25.counter.models import CounterConfig
 from tn25.menu.models import MenuItem
 
+from .support.counter import pay as pay_screen
 from .test_sync_api import make_pairing, pair
 
 pytestmark = pytest.mark.django_db
@@ -61,7 +62,7 @@ def code(client, text):
 
 
 def pay(client, received=None):
-    response = hx(client, "/counter/bill/pay/", {"received": received} if received else {})
+    response = pay_screen(client, {"received": received} if received else {})
     assert response.status_code == 204, response.content.decode()
     return response
 

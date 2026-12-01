@@ -7,6 +7,7 @@ after a warm-up; the slowest run, not the average, must stay under the limit.
 """
 
 import os
+import re
 import statistics
 import time
 from datetime import timedelta
@@ -137,6 +138,9 @@ def test_billing_actions_stay_fast_with_a_year_of_bills(client, business):
         def add():
             response = client.post("/counter/bill/code/", {"code": "250"}, HTTP_HX_REQUEST="1")
             assert response.status_code == 200
+            shown = re.search(r'name="total" value="(\d+)"', response.content.decode())
+            assert shown is not None
+            return shown.group(1)
 
         def quantity():
             line = Order.objects.get(status="open").lines.get()
@@ -146,8 +150,10 @@ def test_billing_actions_stay_fast_with_a_year_of_bills(client, business):
             assert response.status_code == 200
 
         def pay():
-            add()
-            response = client.post("/counter/bill/pay/", {"received": "5000"}, HTTP_HX_REQUEST="1")
+            total = add()
+            response = client.post(
+                "/counter/bill/pay/", {"received": "5000", "total": total}, HTTP_HX_REQUEST="1"
+            )
             assert response.status_code == 204
 
         add()

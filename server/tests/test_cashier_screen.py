@@ -17,6 +17,8 @@ from tn25.counter import cashier as desks
 from tn25.counter.models import CounterConfig
 from tn25.menu.models import Category, MenuItem, Variant
 
+from .support.counter import pay
+
 pytestmark = pytest.mark.django_db
 
 counter_mode = override_settings(IS_COUNTER=True, TN25_MODE="counter")
@@ -310,7 +312,7 @@ def test_parcel_shows_packing(client, on_shift):
 
 def test_pay_issues_bill_with_change_and_prints(client, on_shift):
     hx(client, "/counter/bill/code/", {"code": "1*2"})  # 2 x ₹30 + 5% GST = ₹63
-    response = hx(client, "/counter/bill/pay/", {"received": "100"})
+    response = pay(client, {"received": "100"})
     assert response.status_code == 204
     bill = Bill.objects.get()
     assert bill.total == 6300
@@ -332,18 +334,18 @@ def test_pay_issues_bill_with_change_and_prints(client, on_shift):
 
 def test_pay_without_cash_typed(client, on_shift):
     hx(client, "/counter/bill/code/", {"code": "20"})
-    response = hx(client, "/counter/bill/pay/")
+    response = pay(client)
     assert response["HX-Redirect"].endswith(f"?print={Bill.objects.get().pk}")
     assert Payment.objects.get().received is None
 
 
 def test_pay_refuses_short_cash_and_empty_orders(client, on_shift):
-    assert "Add at least one item" in hx(client, "/counter/bill/pay/").content.decode()
+    assert "Add at least one item" in pay(client).content.decode()
     hx(client, "/counter/bill/code/", {"code": "1"})
-    response = hx(client, "/counter/bill/pay/", {"received": "10"})
+    response = pay(client, {"received": "10"})
     assert response.status_code == 200
     assert not Bill.objects.exists()
-    assert "abc" not in hx(client, "/counter/bill/pay/", {"received": "abc"}).content.decode()
+    assert "abc" not in pay(client, {"received": "abc"}).content.decode()
     assert not Bill.objects.exists()
 
 
@@ -352,7 +354,7 @@ def test_clock_block_stops_billing(client, on_shift):
     config = CounterConfig.load()
     config.clock_drift_seconds = 2 * 60 * 60
     config.save()
-    assert "clock" in hx(client, "/counter/bill/pay/").content.decode()
+    assert "clock" in pay(client).content.decode()
     assert "clock" in hx(client, "/counter/bill/code/", {"code": "1"}).content.decode()
     assert not Bill.objects.exists()
 
@@ -365,7 +367,7 @@ def test_print_58mm_and_composition(client, on_shift):
     config.paper_width_mm = 58
     config.save()
     hx(client, "/counter/bill/code/", {"code": "1"})
-    hx(client, "/counter/bill/pay/")
+    pay(client)
     printed = client.get(f"/counter/bills/{Bill.objects.get().pk}/print/").content.decode()
     assert "58mm" in printed
     assert "BILL OF SUPPLY" in printed
@@ -374,7 +376,7 @@ def test_print_58mm_and_composition(client, on_shift):
 
 def test_bills_from_an_earlier_shift_need_the_owner_pin(client, on_shift):
     hx(client, "/counter/bill/code/", {"code": "1"})
-    hx(client, "/counter/bill/pay/")
+    pay(client)
     bill = Bill.objects.get()
     Shift.objects.update(status=Shift.Status.CLOSED)
     client.post("/counter/shift/open/", {"opening_cash": "0"})
@@ -384,7 +386,7 @@ def test_bills_from_an_earlier_shift_need_the_owner_pin(client, on_shift):
 
 def test_recent_bills(client, on_shift):
     hx(client, "/counter/bill/code/", {"code": "1"})
-    hx(client, "/counter/bill/pay/")
+    pay(client)
     body = client.get("/counter/bills/").content.decode()
     assert Bill.objects.get().number in body
 
@@ -430,7 +432,7 @@ def test_sold_out_today_ends_with_the_business_day(on_shift):
 
 def test_bill_print_can_be_framed_by_the_billing_screen(client, on_shift):
     hx(client, "/counter/bill/code/", {"code": "1"})
-    hx(client, "/counter/bill/pay/")
+    pay(client)
     response = client.get(f"/counter/bills/{Bill.objects.get().pk}/print/")
     assert response["X-Frame-Options"] == "SAMEORIGIN"
 
@@ -438,7 +440,7 @@ def test_bill_print_can_be_framed_by_the_billing_screen(client, on_shift):
 def test_quick_cash_buttons_pay_with_a_note(client, on_shift):
     body = hx(client, "/counter/bill/code/", {"code": "1*2"}).content.decode()  # ₹63
     assert 'value="₹100.00"' in body and 'value="₹200.00"' in body
-    hx(client, "/counter/bill/pay/", {"received": "₹100.00"})
+    pay(client, {"received": "₹100.00"})
     assert Payment.objects.get().change == 3700
 
 
@@ -482,14 +484,30 @@ def test_second_shift_open_redirects_instead_of_failing(client, signed_in):
     assert response["Location"] == "/counter/bill/"
 
 
-def test_reprint_is_audited_and_the_first_print_is_not(client, on_shift):
+def test_every_print_after_the_first_is_an_audited_reprint(client, on_shift):
     hx(client, "/counter/bill/code/", {"code": "1"})
-    hx(client, "/counter/bill/pay/")
+    response = pay(client)
     bill = Bill.objects.get()
     client.get(f"/counter/bills/{bill.pk}/print/?auto=1")
+    assert AuditEvent.objects.get(action="bill.printed").object_id == str(bill.pk)
     assert not AuditEvent.objects.filter(action="bill.reprinted").exists()
+    # Print again, and a refresh of the billing screen that loads the print frame again.
     client.get(f"/counter/bills/{bill.pk}/print/?auto=1&reprint=1")
-    assert AuditEvent.objects.get(action="bill.reprinted").staff == on_shift["cashier"]
+    client.get(response["HX-Redirect"])  # the page itself prints nothing
+    client.get(f"/counter/bills/{bill.pk}/print/?auto=1")  # the frame it loads
+    reprints = AuditEvent.objects.filter(action="bill.reprinted")
+    assert reprints.count() == 2
+    assert {e.staff for e in reprints} == {on_shift["cashier"]}
+    assert AuditEvent.objects.filter(action="bill.printed").count() == 1
+
+
+@pytest.mark.parametrize("shown", [None, "", "abc", "-100", "63.00"])
+def test_pay_needs_the_total_on_screen(client, on_shift, shown):
+    hx(client, "/counter/bill/code/", {"code": "1"})
+    data = {} if shown is None else {"total": shown}
+    body = hx(client, "/counter/bill/pay/", data).content.decode()
+    assert "order changed" in body
+    assert not Bill.objects.exists()
 
 
 def test_cashier_pages_are_not_found_on_an_owner_server(client, desk):
