@@ -12,3 +12,20 @@ in `specs/`.
 | 4 | Predictions | Tamil calendar and festivals; demand forecasts; suggested purchase lists |
 | 5 | Growth | Waiter phones over Wi-Fi; kitchen screen; local hub for multiple counters; multiple outlets; Tamil bills; owner MFA; WhatsApp and email; GST e-invoicing; Tally export |
 | 6 | Native apps | Flutter Windows app with signed EXE (MSI for chains); Android app for counters and waiters |
+
+## Multiple branches (phase 5)
+
+A hotel with several branches is one business with one outlet per branch, on one central
+server that every branch can reach (the cloud or the owner's own server online; not a home Pi
+or single-PC mode). The menu is shared, and each branch can change prices and hide items. Each
+branch has its own tables, printers, counters and bill series (for example `MDU-A`, `TRY-A`),
+and a GSTIN of its own when it is in another state. A branch manager role runs one branch. The
+owner sees each branch and all branches together. A one-branch hotel grows into this by moving
+its data to the cloud (as in single-PC mode, phase 1 Story 9).
+
+Already in place for it: Business → Outlet → Counter; bill series and number series per
+counter; shifts and bills linked to their counter; every row scoped to its business with
+row-level security. Still business-wide, to move under an outlet in phase 5 with a migration
+that fills in the one existing outlet: areas and tables, GSTIN and bill header, price
+overrides, and staff access. New phase 1 to 4 work should hang branch-specific data off the
+outlet or counter, not the business.
