@@ -432,3 +432,21 @@ def test_server_stores_kitchen_rounds_and_order_lines(client, token, business):
     response = send(client, token, [entry(line, seq=999_999, removed=True)])
     assert statuses(response) == ["accepted"]
     assert OrderLine.objects.get().removed
+
+
+def test_screen_redraws_the_menu_after_a_sync_brings_changes(client, on_shift):
+    """The status bar and the item grid both carry the sync cursor; the page compares them."""
+    d = on_shift
+    config = CounterConfig.load()
+    config.cursor = 41
+    config.save()
+    page = client.get("/counter/bill/").content.decode()
+    assert 'id="status" data-cursor="41"' in page and 'data-cursor="41" data-category=' in page
+    MenuItem.objects.filter(pk=d["dosa"].pk).update(hidden=True)
+    CounterConfig.objects.update(cursor=42)
+    assert 'data-cursor="42"' in client.get("/counter/status/").content.decode()
+    category = d["dosa"].category_id
+    grid = client.get(f"/counter/bill/?category={category}", HTTP_HX_REQUEST="true")
+    body = grid.content.decode()
+    assert body.startswith('<div id="menu"') or 'id="menu"' in body[:200]
+    assert "Dosa" not in body and "Idli" in body

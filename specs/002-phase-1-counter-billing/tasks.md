@@ -278,6 +278,8 @@ counter, not the whole business, so branches can differ later.
   `tests/test_m3_migrations.py` for M2 data); speed test covers the tables screen and Send to
   kitchen (100,000 bills: slowest 105 ms in the cloud). Same dish from several rounds is one
   bill line unless its kitchen note differs
+- [x] T344 From the trial: the billing screen redraws its item buttons by itself when a sync
+  brings menu changes (an item hidden on the owner pages stayed on screen until a reload)
 - [ ] T342 Try M3 with Prabha on the Pi and laptop (see Done when); fix what comes up
 - [ ] T343 Open the M3 pull request into `develop` after Prabha's OK
 

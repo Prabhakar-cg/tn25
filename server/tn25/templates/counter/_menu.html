@@ -1,4 +1,4 @@
-{% load i18n tn25 %}<div id="menu" class="menu accent-{{ accent }}">
+{% load i18n tn25 %}<div id="menu" class="menu accent-{{ accent }}" data-cursor="{{ config.cursor }}" data-category="{{ current.pk|default:'' }}">
   <nav class="rail" aria-label="{% translate 'Categories' %}">
     {% for category in categories %}
       <a href="?category={{ category.pk }}" hx-get="{% url 'counter-billing' %}?category={{ category.pk }}" hx-target="#menu" hx-swap="outerHTML" class="chip-{% cycle 0 1 2 3 4 5 %}{% if category == current %} active{% endif %}"><span class="swatch"></span>{{ category.name }}</a>

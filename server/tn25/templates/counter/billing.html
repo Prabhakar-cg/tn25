@@ -61,7 +61,19 @@
   // menu button or link the cashier moved to on purpose.
   document.body.addEventListener("htmx:afterSettle", function (event) {
     if (event.detail.elt && event.detail.elt.id === "order") { tn25Focus(); }
+    tn25MenuCheck();
   });
+  // The status bar refreshes every few seconds. When a sync has brought menu changes from
+  // the owner pages (an item hidden, a price changed), redraw the item buttons on their own.
+  function tn25MenuCheck() {
+    var status = document.getElementById("status");
+    var menu = document.getElementById("menu");
+    if (!status || !menu || status.dataset.cursor === menu.dataset.cursor) { return; }
+    menu.dataset.cursor = status.dataset.cursor;  // ask once per change
+    if (!menu.dataset.category) { location.reload(); return; }  // the first menu arrived
+    var url = "{% url 'counter-billing' %}?category=" + encodeURIComponent(menu.dataset.category || "");
+    htmx.ajax("GET", url, { target: "#menu", swap: "outerHTML" });
+  }
   document.addEventListener("keydown", function (event) {
     if (document.getElementById("printed")) {
       var own = document.activeElement && document.activeElement.closest("button, a");
