@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -47,7 +48,7 @@ def test_killing_the_counter_never_breaks_bill_numbers(tmp_path):
         worker.kill()
         worker.wait()
 
-    with sqlite3.connect(database) as db:
+    with closing(sqlite3.connect(database)) as db:
         sequences = [row[0] for row in db.execute(
             "SELECT sequence FROM billing_bill ORDER BY sequence"
         )]  # fmt: skip

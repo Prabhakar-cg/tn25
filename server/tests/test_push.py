@@ -1,6 +1,7 @@
 """Push sync: counter outbox, server push API, worker push loop and backups (T230-T233)."""
 
 import sqlite3
+from contextlib import closing
 from datetime import timedelta
 from unittest import mock
 
@@ -390,7 +391,7 @@ def test_status_bar_shows_waiting_and_stuck(client, config, business):
 @pytest.fixture
 def database_file(tmp_path):
     path = tmp_path / "counter.sqlite3"
-    with sqlite3.connect(path) as db:
+    with closing(sqlite3.connect(path)) as db, db:  # close the file, and commit
         db.execute("create table bills (n integer)")
         db.execute("insert into bills values (1)")
     with mock.patch.object(backup, "database_path", return_value=path):
@@ -398,7 +399,8 @@ def database_file(tmp_path):
 
 
 def count_bills(path):
-    with sqlite3.connect(path) as db:
+    # closing(): sqlite3's own "with" only commits, and an open file cannot be pruned on Windows.
+    with closing(sqlite3.connect(path)) as db:
         return db.execute("select count(*) from bills").fetchone()[0]
 
 
