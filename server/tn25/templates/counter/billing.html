@@ -34,12 +34,13 @@
     </div>
   </div>
 </div>
-<iframe id="print-frame" class="print-frame" title="{% translate 'Bill to print' %}" src="{% url 'counter-bill-print' printed.pk %}?auto=1"></iframe>
+<iframe id="print-frame" class="print-frame" title="{% translate 'Bill to print' %}" src="{% url 'counter-bill-print' printed.pk %}?auto=1{% if reprint %}&amp;reprint=1{% endif %}" data-reprint="{% url 'counter-bill-print' printed.pk %}?auto=1&amp;reprint=1"></iframe>
 {% endif %}
 <script>
   function tn25Print() {
+    // Reload the bill with reprint=1: it prints itself again and the reprint is recorded.
     var frame = document.getElementById("print-frame");
-    if (frame) { frame.contentWindow.focus(); frame.contentWindow.print(); }
+    if (frame) { frame.src = frame.dataset.reprint; }
   }
   function tn25Next() {
     var done = document.getElementById("printed");
@@ -54,10 +55,18 @@
     var typing = active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
     if (!typing || !document.body.contains(active)) { document.getElementById("code").focus(); }
   }
-  document.body.addEventListener("htmx:afterSettle", tn25Focus);
+  // Only after the order panel changes: a status refresh must not pull focus away from a
+  // menu button or link the cashier moved to on purpose.
+  document.body.addEventListener("htmx:afterSettle", function (event) {
+    if (event.detail.elt && event.detail.elt.id === "order") { tn25Focus(); }
+  });
   document.addEventListener("keydown", function (event) {
-    if (document.getElementById("printed") && (event.key === "Enter" || event.key === "Escape")) {
-      event.preventDefault(); tn25Next(); return;
+    if (document.getElementById("printed")) {
+      var own = document.activeElement && document.activeElement.closest("button, a");
+      if (event.key === "Escape" || (event.key === "Enter" && !own)) {
+        event.preventDefault(); tn25Next(); return;
+      }
+      if (event.key === "Enter") { return; }  // the focused button (Print again) handles it
     }
     if (event.key === "Escape") { document.getElementById("code").focus(); return; }
     var target = document.querySelector('[data-key="' + event.key + '"]');

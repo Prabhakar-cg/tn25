@@ -12,7 +12,7 @@
     <tbody>
     {% for bill in bills %}
     <tr><td class="mono">{{ bill.number }}</td><td>{{ bill.created_at|date:"H:i" }}</td><td><span class="tag {{ bill.bill_type }}">{{ bill.get_bill_type_display }}</span></td><td class="num strong">{{ bill.total|inr }}</td>
-      <td class="num"><a class="ghost small button" href="{% url 'counter-billing' %}?print={{ bill.pk }}">{% translate "Print again" %}</a></td></tr>
+      <td class="num"><a class="ghost small button" href="{% url 'counter-billing' %}?print={{ bill.pk }}&amp;reprint=1">{% translate "Print again" %}</a></td></tr>
     {% empty %}
     <tr><td colspan="5" class="muted">{% translate "No bills in this shift yet." %}</td></tr>
     {% endfor %}

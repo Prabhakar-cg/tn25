@@ -471,3 +471,38 @@ def test_database_errors_are_logged_not_sent_to_the_counter(client, token, rows,
     assert result["status"] == "rejected"
     assert "secret" not in result["detail"]
     assert "secret" in caplog.text
+
+
+def test_a_created_at_without_time_zone_rejects_only_that_entry(client, token, rows):
+    naive = entry(rows[0])
+    naive["created_at"] = "2026-12-01T10:00:00"
+    assert statuses(send(client, token, [naive, entry(rows[0])])) == ["rejected", "accepted"]
+
+
+def test_a_revoked_counter_is_trusted_for_a_limited_time(client, token, rows):
+    from tn25.sync import push as server_push
+
+    revoked = timezone.now()
+    DeviceToken.objects.update(revoked_at=revoked)
+    before = revoked - timedelta(minutes=5)
+    assert statuses(send(client, token, [entry(rows[0], created_at=before)])) == ["accepted"]
+    # Long after the revoke, even an entry claiming an earlier date is refused.
+    long_ago = timezone.now() - server_push.REVOKED_GRACE - timedelta(minutes=1)
+    DeviceToken.objects.update(revoked_at=long_ago)
+    early = long_ago - timedelta(minutes=5)
+    assert statuses(send(client, token, [entry(rows[1], created_at=early)])) == ["refused"]
+
+
+def test_a_row_of_another_business_is_never_updated(client, token, rows, django_user_model):
+    owner = django_user_model.objects.create_user(username="o2", email="o2@example.com")
+    other = Business.objects.create(owner=owner, name="Other Hotel", address="Trichy")
+    outlet = Outlet.objects.create(business=other, name="Main")
+    counter = Counter.objects.create(business=other, outlet=outlet, name="C1", series="B")
+    staff = Staff.objects.create(business=other, name="Ravi", role="cashier")
+    theirs = Shift.objects.create(business=other, counter=counter, opened_by=staff,
+                                  business_day=timezone.localdate(), opening_cash=500)  # fmt: skip
+    ours = entry(rows[0])
+    ours["object_id"] = str(theirs.pk)  # same id as their shift, our business in the fields
+    assert statuses(send(client, token, [ours])) == ["rejected"]
+    theirs.refresh_from_db()
+    assert theirs.opening_cash == 500

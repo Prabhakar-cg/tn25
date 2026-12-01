@@ -6,6 +6,7 @@ killed at random moments. TN25_POWER_CUTS sets how many kills (default 20; 100 f
 
 import os
 import random
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -46,7 +47,9 @@ def test_killing_the_counter_never_breaks_bill_numbers(tmp_path):
         )
         time.sleep(rng.uniform(0.3, 0.9))
         worker.kill()
-        worker.wait()
+        returncode = worker.wait()
+        # Killed as planned; any other ending means the worker failed on its own.
+        assert returncode == -signal.SIGKILL, f"worker ended by itself with {returncode}"
 
     with closing(sqlite3.connect(database)) as db:
         sequences = [row[0] for row in db.execute(

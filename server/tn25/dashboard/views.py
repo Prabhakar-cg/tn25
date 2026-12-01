@@ -237,8 +237,8 @@ def item_edit(request: HttpRequest, business: Business, pk: str | None = None) -
     if not pk and not Category.objects.filter(business=business, hidden=False).exists():
         messages.warning(request, _("Add a category first."))
         return redirect("owner-items")
-    before = _snapshot(item, ITEM_AUDIT_FIELDS) if pk else {}
-    variant_prices = {v.pk: (v.price, v.packing_charge) for v in item.variants.all()} if pk else {}
+    before: dict[str, Any] = {}
+    variant_prices: dict[Any, tuple[int, int]] = {}
     data = request.POST or None
     form = forms.MenuItemForm(data, instance=item, business=business)
     formset = forms.VariantFormSet(
@@ -250,6 +250,12 @@ def item_edit(request: HttpRequest, business: Business, pk: str | None = None) -
             # T201: one code check and save at a time per business, so two owners saving at
             # once cannot both take the same item code.
             lock_business(business)
+            if pk:
+                # Read the "before" values under the lock, so the audit shows what this save
+                # actually replaced even if another owner saved a moment earlier.
+                item.refresh_from_db()
+                before = _snapshot(item, ITEM_AUDIT_FIELDS)
+                variant_prices = {v.pk: (v.price, v.packing_charge) for v in item.variants.all()}
             if (
                 form.is_valid()
                 and formset.is_valid()

@@ -13,7 +13,9 @@ _REMOVE = [
     re.compile(r"\bTn25\b"),  # product name, not translated
     re.compile(r"{%\s*comment\s*%}.*?{%\s*endcomment\s*%}", re.S),
     re.compile(r"<(script|style)\b.*?</\1>", re.S | re.I),
-    re.compile(r"<kbd[^>]*>[^<]*</kbd>"),  # keyboard key names, the same in every language
+    # Keyboard key names (Enter, Esc, F1 to F12), the same in every language. Other text
+    # inside <kbd> is still checked.
+    re.compile(r"<kbd[^>]*>\s*(?:Enter|Esc|F(?:[1-9]|1[0-2])|{{\s*key\s*}})\s*</kbd>"),
     re.compile(r"{%\s*block counter_class\s*%}.*?{%\s*endblock\s*%}", re.S),  # CSS class
     re.compile(r"{#.*?#}", re.S),
     re.compile(r"{%.*?%}", re.S),

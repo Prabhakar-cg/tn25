@@ -107,8 +107,10 @@ Parcel bills (one with a packing charge, one with change given); each prints; nu
 2 minutes, once each; the speed test passes on the laptop.
 
 **Not in M2** (later milestones): kitchen tickets and daily tokens (M3), shift close with note
-count, owner PIN actions, cancel, discount, reprint and cash out (M4), ESC/POS printers (M5),
-dashboard totals (M6).
+count, owner PIN actions, cancel, discount, reprinting bills from earlier shifts and cash out
+(M4; reprints within the current shift are in M2, T226), ESC/POS printers (M5), and the rest of
+the dashboard (M6): last-sync time, audit list, CSV bills and GST summary exports and CSV menu
+import. M2 already shows today's sales on the owner home page.
 
 ### Foundations
 
@@ -212,7 +214,11 @@ dashboard totals (M6).
 
 ## M3 — Tables and kitchen (US4)
 
-Tasks written when M2 is merged.
+Tasks written when M2 is merged. Carried over from the PR #9 review:
+
+- [ ] T300 Clock check across restarts: tie the saved monotonic reading to the boot it was
+  taken in (Windows boot time), so a PC restarted with a long uptime cannot apply elapsed time
+  from a previous boot. Until then a restart falls back to the drift measured at the last sync.
 
 ## M4 — Control (US5, US6)
 

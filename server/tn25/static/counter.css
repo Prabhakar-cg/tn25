@@ -183,6 +183,7 @@ body.counter {
 .person:hover { border-color: var(--line-2); background: #fbfbf9; }
 .person:has(input:checked) { border-color: var(--brand); background: var(--brand-soft); box-shadow: 0 0 0 3px var(--brand-soft); }
 .person:has(input:checked) .avatar { background: var(--brand); color: #fff; }
+.person:has(input:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; }
 .counter .pin-input { text-align: center; font-size: 28px !important; letter-spacing: .4em; padding: 12px !important; margin-bottom: 12px; }
 .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
 .counter .keypad button { padding: 14px 0; font-size: 20px; font-weight: 600; background: var(--sunken); color: var(--ink); border-radius: 12px; }

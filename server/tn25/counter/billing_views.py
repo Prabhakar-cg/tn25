@@ -12,7 +12,7 @@ from typing import Any
 from uuid import UUID
 
 from django import forms
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Max, Q
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -111,23 +111,26 @@ def shift_open(request: HttpRequest, desk: Desk) -> HttpResponse:
     if request.method == "POST" and form.is_valid():
         assert desk.cashier is not None
         now = timezone.now()
-        with transaction.atomic():
-            shift = Shift.objects.create(
-                business=desk.business,
-                counter=desk.counter,
-                business_day=business_day(now, desk.business.day_cutoff),
-                opened_by=desk.cashier,
-                opening_cash=form.cleaned_data["opening_cash"],
-                created_at=now,
-            )
-            audit.record(
-                desk.business.pk,
-                "shift.opened",
-                shift,
-                staff=desk.cashier,
-                counter=desk.counter,
-                after={"opening_cash": shift.opening_cash},
-            )
+        try:
+            with transaction.atomic():
+                shift = Shift.objects.create(
+                    business=desk.business,
+                    counter=desk.counter,
+                    business_day=business_day(now, desk.business.day_cutoff),
+                    opened_by=desk.cashier,
+                    opening_cash=form.cleaned_data["opening_cash"],
+                    created_at=now,
+                )
+                audit.record(
+                    desk.business.pk,
+                    "shift.opened",
+                    shift,
+                    staff=desk.cashier,
+                    counter=desk.counter,
+                    after={"opening_cash": shift.opening_cash},
+                )
+        except IntegrityError:
+            pass  # another tab opened this counter's shift a moment earlier: use that one
         return redirect("counter-billing")
     return render(request, "counter/shift_open.html", {"desk": desk, "form": form})
 
@@ -259,7 +262,7 @@ def _add(
     request: HttpRequest, desk: Desk, item: MenuItem, variant: Variant | None, quantity: int = 1
 ) -> str:
     """Add to the open order. Returns an error message, or "" when added."""
-    if item.hidden or (variant is not None and variant.hidden):
+    if item.hidden or item.category.hidden or (variant is not None and variant.hidden):
         return _("%(name)s is not on the menu.") % {"name": item.name}
     off = _sold_out(desk)
     if (item.pk, None) in off or (variant is not None and (item.pk, variant.pk) in off):
@@ -307,6 +310,7 @@ def billing(request: HttpRequest, desk: Desk) -> HttpResponse:
     printed = None
     if request.GET.get("print"):
         printed = Bill.objects.filter(pk=request.GET["print"], counter=desk.counter).first()
+    reprint = request.GET.get("reprint") == "1"
     context = _panel(request, desk)
     context.update(
         {
@@ -316,6 +320,7 @@ def billing(request: HttpRequest, desk: Desk) -> HttpResponse:
             "accent": categories.index(current) % 6 if current is not None else 0,
             "buttons": buttons,
             "printed": printed,
+            "reprint": reprint,
             "change": request.GET.get("change"),
         }
     )
@@ -347,7 +352,10 @@ def code(request: HttpRequest, desk: Desk) -> HttpResponse:
     match = _CODE.match(text)
     if match:
         key, typed_quantity = match.groups()
-        quantity = int(typed_quantity or 1)
+        try:
+            quantity = int(typed_quantity or 1)
+        except ValueError:  # more digits than Python converts
+            quantity = 0
         if not 1 <= quantity <= 999:
             return _render_panel(request, desk, error=_("Quantity must be 1 to 999."))
         variant = (
@@ -426,6 +434,11 @@ def bill_type(request: HttpRequest, desk: Desk) -> HttpResponse:
 @cashier_view()
 def clear(request: HttpRequest, desk: Desk) -> HttpResponse:
     order = _order(request, desk)
+    if order is not None and request.POST.get("order") != str(order.pk):
+        # Another tab changed the ticket since this one was drawn: show it, clear nothing.
+        return _render_panel(
+            request, desk, error=_("The order changed in another window. Check it first.")
+        )
     if order is not None:
         order.status = Order.Status.DISCARDED
         order.save(update_fields=["status", "updated_at"])
@@ -451,9 +464,14 @@ def pay(request: HttpRequest, desk: Desk) -> HttpResponse:
             received = rupees_to_paise(typed)
         except (TypeError, ValueError):
             return _render_panel(request, desk, error=_("Enter the cash received like 500."))
+    expected = None
+    if request.POST.get("total", "").isdigit():
+        expected = int(request.POST["total"])
     assert desk.cashier is not None and desk.shift is not None
     try:
-        issued = issue_bill(order, desk.shift, desk.cashier, received=received)
+        issued = issue_bill(
+            order, desk.shift, desk.cashier, received=received, expected_total=expected
+        )
     except BillingError as exc:
         return _render_panel(request, desk, error=str(exc))
     request.session.pop(SESSION_ORDER, None)
@@ -476,6 +494,15 @@ def bill_print(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
     if desk.shift is None or bill.shift_id != desk.shift.pk:
         # Reprints from earlier shifts need the owner PIN (M4).
         return HttpResponse(_("Bills from earlier shifts are reprinted with the owner PIN."))
+    if request.GET.get("reprint") == "1":
+        audit.record(
+            desk.business.pk,
+            "bill.reprinted",
+            bill,
+            staff=desk.cashier,
+            counter=desk.counter,
+            after={"number": bill.number},
+        )
     return render(
         request,
         "counter/bill_print.html",

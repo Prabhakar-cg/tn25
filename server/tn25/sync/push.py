@@ -11,10 +11,11 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from django.apps import apps
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, models, transaction
 from django.utils import timezone
@@ -26,6 +27,8 @@ from tn25.sync.records import INSERT_ONLY, PUSHED_MODELS, pushed_fields
 logger = logging.getLogger(__name__)
 
 MAX_BATCH = 100
+# How long after a revoke the server still takes entries the counter made before it.
+REVOKED_GRACE = timedelta(days=int(getattr(settings, "TN25_REVOKED_PUSH_GRACE_DAYS", 30)))
 
 ACCEPTED = "accepted"
 DUPLICATE = "duplicate"  # already stored: the counter may drop it
@@ -67,6 +70,8 @@ class Batch:
             label = str(entry["model"])
             object_id = uuid.UUID(str(entry["object_id"]))
             created_at = datetime.fromisoformat(str(entry["created_at"]))
+            if created_at.tzinfo is None:
+                raise ValueError("created_at needs a time zone")
             raw = entry["fields"]
             if not isinstance(raw, dict):
                 raise TypeError("fields must be an object")
@@ -75,9 +80,14 @@ class Batch:
         if label not in PUSHED_MODELS:
             raise RejectedError(_("%(model)s rows are not sent by counters.") % {"model": label})
         revoked_at = self.token.revoked_at
-        if revoked_at is not None and created_at >= revoked_at:
+        if revoked_at is not None and (
+            created_at >= revoked_at or self.now > revoked_at + REVOKED_GRACE
+        ):
+            # created_at comes from the counter, so a revoked counter is trusted for a limited
+            # time only: long enough to deliver bills it made before the revoke.
             return REFUSED
-        if ReceivedEntry.objects.filter(pk=entry_id).exists():
+        received = ReceivedEntry.objects.filter(pk=entry_id, business_id=self.token.business_id)
+        if received.exists():
             return DUPLICATE
         model = apps.get_model(label)
         values = self._values(model, raw)
@@ -96,6 +106,8 @@ class Batch:
             # The database's message stays in the server log; the counter gets a plain reason.
             # entry_id is a parsed UUID and the label comes from the app registry; the error
             # text may echo pushed values, so line breaks are taken out before logging.
+            if received.exists():
+                return DUPLICATE  # the same entry, stored by a resend running at the same time
             error = str(exc).replace("\r", " ").replace("\n", " ")
             logger.warning("Push entry %s (%s) not stored: %s", entry_id, model._meta.label, error)
             raise RejectedError(_("The server could not store this entry.")) from exc
@@ -152,8 +164,8 @@ class Batch:
         seq: int,
         values: dict[str, Any],
     ) -> str:
-        manager = model._default_manager
-        exists = manager.filter(pk=object_id).exists()
+        rows = model._default_manager.filter(pk=object_id, business_id=self.token.business_id)
+        exists = rows.exists()
         if exists and label in INSERT_ONLY:
             return DUPLICATE
         if exists:
@@ -162,7 +174,7 @@ class Batch:
             ).exists()
             if newer:
                 return STALE
-            manager.filter(pk=object_id).update(**(values | {"updated_at": self.now}))
+            rows.update(**(values | {"updated_at": self.now}))
             return ACCEPTED
         row = model(pk=object_id, received_at=self.now, **values)
         row.save(force_insert=True)

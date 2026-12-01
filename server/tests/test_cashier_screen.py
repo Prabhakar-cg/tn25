@@ -1,8 +1,10 @@
 """Cashier screens: PIN sign-in and lockout, idle lock, shift, billing, pay, print (T220-T226)."""
 
 from datetime import timedelta
+from unittest import mock
 
 import pytest
+from django.db import IntegrityError
 from django.test import override_settings
 from django.utils import timezone
 
@@ -246,7 +248,7 @@ def test_line_plus_minus_note_remove(client, on_shift):
 
 def test_clear_discards_the_order(client, on_shift):
     hx(client, "/counter/bill/code/", {"code": "1"})
-    hx(client, "/counter/bill/clear/")
+    hx(client, "/counter/bill/clear/", {"order": str(open_order().pk)})
     assert Order.objects.get().status == Order.Status.DISCARDED
     assert "Type an item code" in client.get("/counter/bill/").content.decode()
 
@@ -393,3 +395,71 @@ def test_quick_cash_buttons_pay_with_a_note(client, on_shift):
     assert 'value="₹100.00"' in body and 'value="₹200.00"' in body
     hx(client, "/counter/bill/pay/", {"received": "₹100.00"})
     assert Payment.objects.get().change == 3700
+
+
+# --- review fixes (PR #9) -----------------------------------------------------------
+
+
+def test_clear_from_a_stale_tab_keeps_the_ticket(client, on_shift):
+    hx(client, "/counter/bill/code/", {"code": "1"})
+    body = hx(client, "/counter/bill/clear/", {"order": "an-older-ticket"}).content.decode()
+    assert "changed in another window" in body
+    assert open_order().lines.count() == 1
+
+
+def test_pay_refuses_a_total_the_cashier_did_not_see(client, on_shift):
+    hx(client, "/counter/bill/code/", {"code": "1"})  # ₹31.50 on screen
+    hx(client, "/counter/bill/code/", {"code": "1"})  # another tab adds one more: ₹63
+    body = hx(client, "/counter/bill/pay/", {"total": "3150"}).content.decode()
+    assert "order changed" in body
+    assert not Bill.objects.exists()
+    assert hx(client, "/counter/bill/pay/", {"total": "6300"}).status_code == 204
+
+
+def test_items_in_a_hidden_category_cannot_be_added(client, on_shift):
+    on_shift["drinks"].hidden = True
+    on_shift["drinks"].save()
+    body = hx(client, "/counter/bill/code/", {"code": "20"}).content.decode()
+    assert "not on the menu" in body
+    assert not OrderLine.objects.exists()
+
+
+def test_a_huge_typed_quantity_is_a_plain_error(client, on_shift):
+    body = hx(client, "/counter/bill/code/", {"code": "1*" + "9" * 5000}).content.decode()
+    assert "1 to 999" in body
+
+
+def test_second_shift_open_redirects_instead_of_failing(client, signed_in):
+    with mock.patch(
+        "tn25.counter.billing_views.Shift.objects.create", side_effect=IntegrityError("dup")
+    ):
+        response = client.post("/counter/shift/open/", {"opening_cash": "100"})
+    assert response["Location"] == "/counter/bill/"
+
+
+def test_reprint_is_audited_and_the_first_print_is_not(client, on_shift):
+    hx(client, "/counter/bill/code/", {"code": "1"})
+    hx(client, "/counter/bill/pay/")
+    bill = Bill.objects.get()
+    client.get(f"/counter/bills/{bill.pk}/print/?auto=1")
+    assert not AuditEvent.objects.filter(action="bill.reprinted").exists()
+    client.get(f"/counter/bills/{bill.pk}/print/?auto=1&reprint=1")
+    assert AuditEvent.objects.get(action="bill.reprinted").staff == on_shift["cashier"]
+
+
+def test_cashier_pages_are_not_found_on_an_owner_server(client, desk):
+    with override_settings(IS_COUNTER=False, TN25_MODE="server"):
+        assert client.get("/counter/bill/").status_code == 404
+
+
+def test_a_later_on_switch_hides_an_older_hold(on_shift):
+    s = on_shift
+    day = timezone.localdate()
+    for state in ("held", "on"):
+        SoldOutSwitch.objects.create(
+            business=s["business"], counter=s["counter"], item=s["idli"], state=state,
+            business_day=day, staff=s["cashier"],
+        )  # fmt: skip
+    from tn25.billing.models import sold_out_keys
+
+    assert sold_out_keys(s["business"].pk, day) == set()

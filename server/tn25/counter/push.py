@@ -54,7 +54,7 @@ def push(config: CounterConfig | None = None, client: Pusher | None = None) -> i
     """Send one batch. Returns how many entries left the outbox."""
     config = config or CounterConfig.load()
     if not config.is_paired:
-        raise SyncError("This counter is not paired yet.")
+        raise SyncError(_("This counter is not paired yet."))
     batch = list(unsent()[: config.push_batch_size])
     if not batch:
         return 0

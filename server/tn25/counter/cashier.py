@@ -12,7 +12,9 @@ from datetime import timedelta
 from functools import wraps
 from typing import Any
 
-from django.http import HttpRequest, HttpResponse
+from django.conf import settings
+from django.db.models import F, Q
+from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect
 from django.utils import timezone
 
@@ -57,22 +59,29 @@ def pin_locked(config: CounterConfig) -> bool:
 
 
 def try_pin(config: CounterConfig, counter: Counter, staff: Staff, pin: str) -> bool:
-    """Check a PIN, counting failures. Returns False while PIN entry is locked."""
-    if pin_locked(config):
-        return False
+    """Check a PIN, counting failures. Returns False while PIN entry is locked.
+
+    Each change is one conditional UPDATE on the config row, so two tabs typing PINs at the
+    same moment can neither lose a failure nor clear a lock the other has just set.
+    """
+    rows = CounterConfig.objects.filter(pk=config.pk)
+    now = timezone.now()
+    unlocked = Q(pin_locked_until__isnull=True) | Q(pin_locked_until__lte=now)
     if staff.check_pin(pin):
-        config.pin_failures = 0
-        config.pin_locked_until = None
-        config.save(update_fields=["pin_failures", "pin_locked_until"])
+        if not rows.filter(unlocked).update(pin_failures=0, pin_locked_until=None):
+            config.refresh_from_db(fields=["pin_failures", "pin_locked_until"])
+            return False  # locked, by this attempt's neighbour or earlier
+        config.pin_failures, config.pin_locked_until = 0, None
         return True
-    config.pin_failures += 1
-    fields = ["pin_failures"]
-    if config.pin_failures >= MAX_PIN_FAILURES:
-        config.pin_failures = 0
-        config.pin_locked_until = timezone.now() + PIN_LOCK
-        fields.append("pin_locked_until")
+    if not rows.filter(unlocked).update(pin_failures=F("pin_failures") + 1):
+        config.refresh_from_db(fields=["pin_failures", "pin_locked_until"])
+        return False
+    # Only the request whose UPDATE moves the row to locked records it.
+    if rows.filter(pin_failures__gte=MAX_PIN_FAILURES).update(
+        pin_failures=0, pin_locked_until=now + PIN_LOCK
+    ):
         audit.record(counter.business_id, "pin.locked", staff, staff=staff, counter=counter)
-    config.save(update_fields=fields)
+    config.refresh_from_db(fields=["pin_failures", "pin_locked_until"])
     return False
 
 
@@ -105,6 +114,8 @@ def cashier_view(
     def decorate(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
         @wraps(view)
         def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+            if not settings.IS_COUNTER:
+                raise Http404  # never create counter state on an owner server
             config = CounterConfig.load()
             rows = paired(config)
             if rows is None:

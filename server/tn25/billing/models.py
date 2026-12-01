@@ -11,6 +11,8 @@ from __future__ import annotations
 from typing import Any
 
 from django.db import models
+from django.db.models import F, Window
+from django.db.models.functions import RowNumber
 from django.utils.translation import gettext_lazy as _
 
 from tn25.billing import calc
@@ -262,13 +264,23 @@ class SoldOutSwitch(Pushed, Immutable, BusinessOwned):
 
 def sold_out_keys(business_id: Any, day: Any) -> set[tuple[Any, Any]]:
     """``(item_id, variant_id)`` pairs that are off on ``day`` (variant_id None for the item)."""
-    latest: dict[tuple[Any, Any], SoldOutSwitch] = {}
-    switches = SoldOutSwitch.objects.filter(business_id=business_id).order_by("created_at", "id")
-    for switch in switches.only("item_id", "variant_id", "state", "business_day"):
-        latest[(switch.item_id, switch.variant_id)] = switch
+    # The database picks the latest switch per item and variant, so a dish switched on and
+    # off many times still costs one row. A later "on" row hides an older "held" one.
+    latest = (
+        SoldOutSwitch.objects.filter(business_id=business_id)
+        .annotate(
+            newest=Window(
+                RowNumber(),
+                partition_by=[F("item_id"), F("variant_id")],
+                order_by=[F("created_at").desc(), F("id").desc()],
+            )
+        )
+        .filter(newest=1)
+        .values_list("item_id", "variant_id", "state", "business_day")
+    )
     return {
-        key
-        for key, switch in latest.items()
-        if switch.state == SoldOutSwitch.State.HELD
-        or (switch.state == SoldOutSwitch.State.TODAY and switch.business_day == day)
+        (item_id, variant_id)
+        for item_id, variant_id, state, switch_day in latest
+        if state == SoldOutSwitch.State.HELD
+        or (state == SoldOutSwitch.State.TODAY and switch_day == day)
     }

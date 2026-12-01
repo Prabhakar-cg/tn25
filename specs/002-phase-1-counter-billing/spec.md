@@ -477,7 +477,9 @@ day on the owner pages. Restart the PC and check that nothing is lost.
 **Cross-cutting**
 
 - **FR-038**: Every business table on the server MUST carry the business ID and be protected
-  by PostgreSQL row-level security.
+  by PostgreSQL row-level security. The one exception is single-PC mode (FR-042), which holds
+  exactly one business on SQLite: there, isolation comes from the single business, the owner
+  pages answering only on the same PC (FR-044) and Windows file permissions on the data folder.
 - **FR-039**: All user-facing text MUST come from translation files (English only in
   phase 1).
 - **FR-040**: Amounts MUST display with Indian digit grouping (₹1,00,000.00) and times in
@@ -488,7 +490,8 @@ day on the owner pages. Restart the PC and check that nothing is lost.
 
 - **FR-042**: The Windows installer MUST offer a single-PC mode that runs the server role and
   the counter on the same PC, without PostgreSQL, Redis, Caddy or Docker. It holds one
-  business only.
+  business only and refuses a second, which is why FR-038's row-level security is not needed
+  there.
 - **FR-043**: In single-PC mode the counter MUST be paired to the local server during
   install, with no pairing code, and sync over the PC itself, with no network needed.
 - **FR-044**: In single-PC mode the owner pages MUST be reachable only from the same PC by

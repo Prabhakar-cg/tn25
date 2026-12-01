@@ -66,7 +66,7 @@ def pull(config: CounterConfig | None = None, client: Puller | None = None) -> i
     """
     config = config or CounterConfig.load()
     if not config.is_paired:
-        raise SyncError("This counter is not paired yet.")
+        raise SyncError(_("This counter is not paired yet."))
     now = timezone.now()
     claimed = (
         CounterConfig.objects.filter(pk=config.pk)
@@ -78,7 +78,9 @@ def pull(config: CounterConfig | None = None, client: Puller | None = None) -> i
     try:
         return _pull(config, client)
     finally:
-        CounterConfig.objects.filter(pk=config.pk).update(pulling_since=None)
+        # Release only our own claim: if this pull ran past STALE_PULL and another pull took
+        # over, its claim (a different time) stays.
+        CounterConfig.objects.filter(pk=config.pk, pulling_since=now).update(pulling_since=None)
 
 
 def _pull(config: CounterConfig, client: Puller | None = None) -> int:

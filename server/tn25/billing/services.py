@@ -30,8 +30,16 @@ class Issued:
     change: int | None
 
 
+NAME_LIMIT = 120  # BillLine.name and OrderLine.name
+
+
 def packing_name(name: str) -> str:
-    return _("%(name)s (packing)") % {"name": name}
+    """``Name (packing)`` in the current language, shortened to fit a bill line name."""
+    full = _("%(name)s (packing)") % {"name": name}
+    over = len(full) - NAME_LIMIT
+    if over > 0:
+        full = _("%(name)s (packing)") % {"name": name[: len(name) - over - 1] + "…"}
+    return full
 
 
 def next_number(counter: Counter, kind: str, day: datetime) -> tuple[int, int, str]:
@@ -53,6 +61,7 @@ def issue_bill(
     cashier: Staff,
     received: int | None = None,
     now: datetime | None = None,
+    expected_total: int | None = None,
 ) -> Issued:
     """Turn an open order into a numbered, paid bill. Raises BillingError if it cannot."""
     now = now or timezone.now()
@@ -70,6 +79,8 @@ def issue_bill(
         amounts = calc.bill_amounts(
             [line.as_input() for line in lines], order.bill_type, composition
         )
+        if expected_total is not None and amounts.total != expected_total:
+            raise BillingError(_("The order changed. Check the new total and pay again."))
         try:
             change = calc.change_due(amounts.total, received)
         except ValueError as exc:
@@ -107,9 +118,7 @@ def issue_bill(
                 position=position,
                 item_id=source.item_id,
                 variant_id=source.variant_id,
-                name=_("%(name)s (packing)") % {"name": amount.name}
-                if amount.is_packing
-                else amount.name,
+                name=packing_name(amount.name) if amount.is_packing else amount.name,
                 is_packing=amount.is_packing,
                 quantity=amount.quantity,
                 unit_price=amount.unit_price,

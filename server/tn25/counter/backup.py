@@ -63,7 +63,19 @@ def copy_database(target: Path) -> Path | None:
     finally:
         source.close()
     os.replace(temporary, target)
+    _sync_directory(target.parent)
     return target
+
+
+def _sync_directory(path: Path) -> None:
+    """Make the rename itself survive a power cut (POSIX; Windows has no directory fsync)."""
+    if os.name != "posix":
+        return
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
 
 
 def _prune(pattern: str, keep: int) -> None:

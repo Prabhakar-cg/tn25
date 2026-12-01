@@ -126,6 +126,8 @@ class Command(BaseCommand):
         user_model = get_user_model()
         email = options["email"].strip().lower()
         user = user_model.objects.filter(email__iexact=email).first()
+        if options["add_missing"] and user is None:
+            raise CommandError("--add-missing needs the demo hotel's existing login.")
         if user is None:
             if not options["password"]:
                 raise CommandError("This login does not exist yet; pass --password to create it.")

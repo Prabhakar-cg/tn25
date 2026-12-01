@@ -14,11 +14,16 @@
 <div class="grid-2">
   <section class="panel">
     <h2>{% translate "Bills by hour" %}</h2>
-    <div class="bars" role="img" aria-label="{% translate 'Bills by hour' %}">
+    <div class="bars" aria-hidden="true">
       {% for slot in today.hours %}
       <div class="bar" title="{{ slot.hour }}:00 · {{ slot.bills }}"><span style="height: {{ slot.height }}%"></span><small>{{ slot.hour }}</small></div>
       {% endfor %}
     </div>
+    <table class="sr-only">
+      <caption>{% translate "Bills by hour" %}</caption>
+      <tr><th scope="col">{% translate "Hour" %}</th><th scope="col">{% translate "Bills" %}</th></tr>
+      {% for slot in today.hours %}<tr><td>{{ slot.hour }}:00</td><td>{{ slot.bills }}</td></tr>{% endfor %}
+    </table>
     {% if not today.count %}<p class="muted">{% translate "Bills appear here a few seconds after the counter saves them." %}</p>{% endif %}
   </section>
   <section class="panel">
