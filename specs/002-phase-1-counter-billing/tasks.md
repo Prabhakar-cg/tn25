@@ -280,7 +280,7 @@ counter, not the whole business, so branches can differ later.
   bill line unless its kitchen note differs
 - [x] T344 From the trial: the billing screen redraws its item buttons by itself when a sync
   brings menu changes (an item hidden on the owner pages stayed on screen until a reload)
-- [ ] T342 Try M3 with Prabha on the Pi and laptop (see Done when); fix what comes up
+- [x] T342 Try M3 with Prabha on the Pi and laptop (see Done when); fix what comes up. Done 2026-12-01: the item grid now redraws itself after a sync (T344)
 - [ ] T343 Open the M3 pull request into `develop` after Prabha's OK
 
 ### Carried over from the PR #9 review
