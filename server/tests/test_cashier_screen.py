@@ -457,10 +457,11 @@ def test_clear_from_a_stale_tab_keeps_the_ticket(client, on_shift):
 def test_pay_refuses_a_total_the_cashier_did_not_see(client, on_shift):
     hx(client, "/counter/bill/code/", {"code": "1"})  # ₹31.50 on screen
     hx(client, "/counter/bill/code/", {"code": "1"})  # another tab adds one more: ₹63
-    body = hx(client, "/counter/bill/pay/", {"total": "3150"}).content.decode()
+    order = str(open_order().pk)
+    body = hx(client, "/counter/bill/pay/", {"total": "3150", "order": order}).content.decode()
     assert "order changed" in body
     assert not Bill.objects.exists()
-    assert hx(client, "/counter/bill/pay/", {"total": "6300"}).status_code == 204
+    assert hx(client, "/counter/bill/pay/", {"total": "6300", "order": order}).status_code == 204
 
 
 def test_items_in_a_hidden_category_cannot_be_added(client, on_shift):
@@ -501,10 +502,23 @@ def test_every_print_after_the_first_is_an_audited_reprint(client, on_shift):
     assert AuditEvent.objects.filter(action="bill.printed").count() == 1
 
 
-@pytest.mark.parametrize("shown", [None, "", "abc", "-100", "63.00"])
+@pytest.mark.parametrize("shown", [None, "", "abc", "-100", "63.00", "\u00b2", "\u0663"])
 def test_pay_needs_the_total_on_screen(client, on_shift, shown):
     hx(client, "/counter/bill/code/", {"code": "1"})
-    data = {} if shown is None else {"total": shown}
+    data = {"order": str(open_order().pk)}
+    if shown is not None:
+        data["total"] = shown
+    body = hx(client, "/counter/bill/pay/", data).content.decode()
+    assert "order changed" in body
+    assert not Bill.objects.exists()
+
+
+@pytest.mark.parametrize("order", [None, "", "an-older-ticket"])
+def test_pay_from_a_tab_showing_another_order_is_refused(client, on_shift, order):
+    hx(client, "/counter/bill/code/", {"code": "1"})
+    data = {"total": "3150"}
+    if order is not None:
+        data["order"] = order
     body = hx(client, "/counter/bill/pay/", data).content.decode()
     assert "order changed" in body
     assert not Bill.objects.exists()

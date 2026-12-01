@@ -466,9 +466,9 @@ def pay(request: HttpRequest, desk: Desk) -> HttpResponse:
         except (TypeError, ValueError):
             return _render_panel(request, desk, error=_("Enter the cash received like 500."))
     shown = request.POST.get("total", "")
-    if not shown.isdigit():
-        # The total on screen is required, so a page from before the order changed (or an old
-        # tab without this field) cannot issue a bill the cashier did not see.
+    if not (shown.isascii() and shown.isdigit()) or request.POST.get("order") != str(order.pk):
+        # The total and order on screen are required, so a page from before the order changed
+        # (or an old tab without these fields) cannot issue a bill the cashier did not see.
         return _render_panel(
             request, desk, error=_("The order changed. Check the new total and pay again.")
         )

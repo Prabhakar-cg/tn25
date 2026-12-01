@@ -20,6 +20,7 @@ from tn25.counter.sync import client_for
 
 FIRST_BACKOFF_SECONDS = 5
 DONE = {"accepted", "duplicate", "stale"}
+KNOWN = DONE | {"rejected", "refused"}
 
 
 class Pusher(Protocol):
@@ -66,6 +67,10 @@ def push(config: CounterConfig | None = None, client: Pusher | None = None) -> i
         if not isinstance(results, list) or len(results) != len(batch):
             raise TypeError("one result per entry expected")
         by_id = {str(result["id"]): result for result in results}
+        if set(by_id) != {str(entry.entry_id) for entry in batch}:
+            raise ValueError("result ids do not match the batch")
+        if any(result.get("status") not in KNOWN for result in results):
+            raise ValueError("unknown result status")
     except SyncError as exc:
         _failed(config, now, str(exc))
         raise
@@ -76,8 +81,8 @@ def push(config: CounterConfig | None = None, client: Pusher | None = None) -> i
     done: list[int] = []
     refused = False
     for entry in batch:
-        result = by_id.get(str(entry.entry_id), {})
-        status = result.get("status")
+        result = by_id[str(entry.entry_id)]
+        status = result["status"]
         if status in DONE:
             done.append(entry.seq)
         elif status == "rejected":

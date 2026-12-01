@@ -55,7 +55,7 @@
     </dl>
     <div class="grand"><span>{% translate "Total" %}</span><strong>{{ amounts.total|inr }}</strong></div>
     <form class="pay" hx-post="{% url 'counter-pay' %}" hx-target="#order" hx-swap="outerHTML">
-      <input type="hidden" name="total" value="{{ amounts.total }}">
+      <input type="hidden" name="total" value="{{ amounts.total }}"><input type="hidden" name="order" value="{{ order.pk }}">
       <div class="quick">
         {% for note in quick_cash %}<button type="submit" name="received" value="{{ note|inr }}" class="note-btn">{{ note|inr }}</button>{% endfor %}
       </div>

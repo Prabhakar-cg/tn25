@@ -217,8 +217,11 @@ import. M2 already shows today's sales on the owner home page.
 Tasks written when M2 is merged. Carried over from the PR #9 review:
 
 - [ ] T300 Clock check across restarts: tie the saved monotonic reading to the boot it was
-  taken in (Windows boot time), so a PC restarted with a long uptime cannot apply elapsed time
-  from a previous boot. Until then a restart falls back to the drift measured at the last sync.
+  taken in (Windows boot time), so `current_drift()` detects a restart whether the new uptime
+  is lower or higher than the saved reading, and then uses the saved drift instead of elapsed
+  time from the previous boot. Add a restart test where the new uptime exceeds the saved
+  reading, and keep the `clock_block_seconds` billing block. Until then only a restart with a
+  lower uptime falls back to the drift measured at the last sync.
 
 ## M4 — Control (US5, US6)
 

@@ -168,6 +168,9 @@ Celery handles CSV exports and dashboard aggregates. Nothing on the billing path
   lock PIN entry for 5 minutes, audited.
 - Device tokens hashed on the server and revocable from the dashboard.
 - Owner login via django-allauth, HTTPS only, rate limited.
+- Single-PC mode (FR-038, FR-044): one business on SQLite, owner pages bound to 127.0.0.1
+  unless the owner turns on local-network access, and the data folder's Windows ACL limited
+  to the service account and Administrators.
 
 ### Testing
 

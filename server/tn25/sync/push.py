@@ -79,6 +79,11 @@ class Batch:
             raise RejectedError(_("The entry is not complete.")) from exc
         if label not in PUSHED_MODELS:
             raise RejectedError(_("%(model)s rows are not sent by counters.") % {"model": label})
+        received = ReceivedEntry.objects.filter(pk=entry_id, business_id=self.token.business_id)
+        if received.exists():
+            # Checked before the revoke rule, so a resend of an entry already stored is
+            # answered as delivered and leaves the counter's outbox.
+            return DUPLICATE
         revoked_at = self.token.revoked_at
         if revoked_at is not None and (
             created_at >= revoked_at or self.now > revoked_at + REVOKED_GRACE
@@ -86,9 +91,6 @@ class Batch:
             # created_at comes from the counter, so a revoked counter is trusted for a limited
             # time only: long enough to deliver bills it made before the revoke.
             return REFUSED
-        received = ReceivedEntry.objects.filter(pk=entry_id, business_id=self.token.business_id)
-        if received.exists():
-            return DUPLICATE
         model = apps.get_model(label)
         values = self._values(model, raw)
         try:

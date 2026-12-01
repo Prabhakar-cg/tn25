@@ -478,8 +478,9 @@ day on the owner pages. Restart the PC and check that nothing is lost.
 
 - **FR-038**: Every business table on the server MUST carry the business ID and be protected
   by PostgreSQL row-level security. The one exception is single-PC mode (FR-042), which holds
-  exactly one business on SQLite: there, isolation comes from the single business, the owner
-  pages answering only on the same PC (FR-044) and Windows file permissions on the data folder.
+  exactly one business: there, isolation MUST come from that single business, the owner pages
+  answering only on the same PC unless the owner allows the local network (FR-044), and the
+  data folder being readable only by the counter service and administrators.
 - **FR-039**: All user-facing text MUST come from translation files (English only in
   phase 1).
 - **FR-040**: Amounts MUST display with Indian digit grouping (₹1,00,000.00) and times in

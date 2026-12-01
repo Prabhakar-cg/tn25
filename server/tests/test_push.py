@@ -342,6 +342,35 @@ def test_push_rejects_a_garbled_answer(config, business):
     assert config.waiting == 1
 
 
+def _wrong_ids(es):
+    return {"results": [{"id": str(uuid7()), "status": "accepted"} for _ in es]}
+
+
+def _repeated_id(es):
+    return {"results": [{"id": es[0]["id"], "status": "accepted"} for _ in es]}
+
+
+def _no_status(es):
+    return {"results": [{"id": e["id"]} for e in es]}
+
+
+def _odd_status(es):
+    return {"results": [{"id": e["id"], "status": "maybe"} for e in es]}
+
+
+@pytest.mark.parametrize("answer", [_wrong_ids, _repeated_id, _no_status, _odd_status])
+def test_an_answer_that_does_not_match_the_batch_is_a_failure(config, business, answer):
+    queue(2, business)
+    with pytest.raises(SyncError):
+        push.push(config, FakeServer(answer=answer))
+    config.refresh_from_db()
+    assert config.waiting == 2
+    assert config.push_failures == 1
+    assert config.next_push_at is not None  # backs off instead of retrying every tick
+    assert config.last_sync_at is None
+    assert not OutboxEntry.objects.filter(rejected_at__isnull=False).exists()
+
+
 def test_backoff_doubles_and_is_capped(config):
     seen = []
     for failures in range(1, 10):
@@ -495,6 +524,16 @@ def test_a_revoked_counter_is_trusted_for_a_limited_time(client, token, rows):
     DeviceToken.objects.update(revoked_at=long_ago)
     early = long_ago - timedelta(minutes=5)
     assert statuses(send(client, token, [entry(rows[1], created_at=early)])) == ["refused"]
+
+
+def test_a_revoked_counter_resending_a_delivered_entry_hears_duplicate(client, token, rows):
+    from tn25.sync import push as server_push
+
+    sent = entry(rows[0], created_at=timezone.now() - timedelta(minutes=5))
+    assert statuses(send(client, token, [sent])) == ["accepted"]
+    # The answer was lost; the counter is unpaired long after, then resends the same entry.
+    DeviceToken.objects.update(revoked_at=timezone.now() - server_push.REVOKED_GRACE * 2)
+    assert statuses(send(client, token, [sent])) == ["duplicate"]
 
 
 def test_a_row_of_another_business_is_never_updated(client, token, rows, django_user_model):
