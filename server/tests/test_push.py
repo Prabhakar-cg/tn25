@@ -454,3 +454,18 @@ def test_owner_menu_shows_sold_out_from_the_counter(client, token, rows, owner_c
 
 def test_owner_cannot_open_another_business_bill(owner_client, business):
     assert owner_client.get(f"/owner/bills/{uuid7()}/").status_code == 404
+
+
+def test_database_errors_are_logged_not_sent_to_the_counter(client, token, rows, caplog):
+    from django.db import DatabaseError
+
+    from tn25.sync import push as server_push
+
+    with mock.patch.object(
+        server_push.Batch, "_store", side_effect=DatabaseError('relation "secret" missing')
+    ):
+        response = send(client, token, [entry(rows[0])])
+    result = response.json()["results"][0]
+    assert result["status"] == "rejected"
+    assert "secret" not in result["detail"]
+    assert "secret" in caplog.text

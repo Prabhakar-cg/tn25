@@ -8,6 +8,7 @@ missing.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -21,6 +22,8 @@ from django.utils.translation import gettext as _
 
 from tn25.sync.models import DeviceToken, ReceivedEntry
 from tn25.sync.records import INSERT_ONLY, PUSHED_MODELS, pushed_fields
+
+logger = logging.getLogger(__name__)
 
 MAX_BATCH = 100
 
@@ -82,9 +85,9 @@ class Batch:
                     object_id=object_id,
                 )
         except DatabaseError as exc:
-            raise RejectedError(_("The server could not store this entry: %(error)s") % {
-                "error": exc
-            }) from exc  # fmt: skip
+            # The database's message stays in the server log; the counter gets a plain reason.
+            logger.warning("Push entry %s (%s) not stored: %s", entry_id, label, exc)
+            raise RejectedError(_("The server could not store this entry.")) from exc
         if status == ACCEPTED:
             self.stored.setdefault(label, set()).add(object_id)
         return status
