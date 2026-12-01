@@ -92,6 +92,21 @@ def try_pin(config: CounterConfig, counter: Counter, staff: Staff, pin: str) -> 
     return False
 
 
+def owner_approval(config: CounterConfig, counter: Counter, pin: str) -> Staff | None:
+    """The owner whose PIN this is, or None (T313). Shares the counter's 5-tries lockout."""
+    owners = list(
+        Staff.objects.filter(
+            business_id=counter.business_id, role=Staff.Role.OWNER, hidden=False
+        ).order_by("created_at")
+    )
+    if not owners:
+        return None
+    owner = next((o for o in owners if o.check_pin(pin)), owners[0])
+    if try_pin(config, counter, owner, pin):
+        return owner
+    return None
+
+
 def sign_in(request: HttpRequest, staff: Staff) -> None:
     request.session[SESSION_CASHIER] = str(staff.pk)
     request.session[SESSION_SEEN] = timezone.now().timestamp()

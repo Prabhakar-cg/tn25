@@ -3,6 +3,7 @@
   <div class="appbar-status" hx-get="{% url 'counter-status' %}" hx-trigger="every 5s" hx-swap="innerHTML">{% include "counter/_status.html" with config=desk.config %}</div>
   <nav class="appbar-nav">
     <a href="{% url 'counter-billing' %}" class="{% if active == 'bill' %}current{% endif %}" data-key="F1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6"/></svg>{% translate "Bill" %}<kbd>F1</kbd></a>
+    <a href="{% url 'counter-tables' %}" class="{% if active == 'tables' %}current{% endif %}" data-key="F5"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>{% translate "Tables" %}<kbd>F5</kbd></a>
     <a href="{% url 'counter-recent' %}" class="{% if active == 'recent' %}current{% endif %}" data-key="F4"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16 M4 12h16 M4 18h10"/></svg>{% translate "Bills this shift" %}<kbd>F4</kbd></a>
     <a href="{% url 'counter-sold-out' %}" class="{% if active == 'sold_out' %}current{% endif %}" data-key="F6"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/></svg>{% translate "Sold out" %}<kbd>F6</kbd></a>
   </nav>

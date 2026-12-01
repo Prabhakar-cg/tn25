@@ -1,0 +1,16 @@
+{% load i18n %}<div class="kot">
+  <div class="center kot-head">{% if ticket.kind == "cancel" %}*** {% translate "CANCELLED" %} ***{% else %}{% translate "KITCHEN" %}{% endif %}</div>
+  <div class="center kot-big">{% if ticket.table_name %}{{ ticket.table_name }}{% elif ticket.token %}{% blocktranslate with token=ticket.token %}Token {{ token }}{% endblocktranslate %}{% else %}{{ ticket.get_bill_type_display }}{% endif %}</div>
+  <table>
+    <tr><td>{% if ticket.round %}{% blocktranslate with round=ticket.round %}Round {{ round }}{% endblocktranslate %}{% else %}{{ ticket.get_bill_type_display }}{% endif %}{% if ticket.table_name and ticket.token %} · {% blocktranslate with token=ticket.token %}Token {{ token }}{% endblocktranslate %}{% endif %}</td>
+      <td class="num">{{ ticket.created_at|date:"H:i" }}</td></tr>
+    <tr><td>{% if ticket.bill_type == "parcel" %}<strong>{% translate "PARCEL" %}</strong>{% endif %}</td><td class="num">{{ ticket.staff.name }}</td></tr>
+  </table>
+  <hr>
+  <table class="kot-lines">
+    {% for line in ticket.lines.all %}
+    <tr><td class="qty">{% if ticket.kind == "cancel" %}−{% endif %}{{ line.quantity }}</td><td>{{ line.name }}{% if line.note %}<br><em>&gt;&gt; {{ line.note }}</em>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+  <hr>
+</div>

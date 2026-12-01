@@ -1,0 +1,75 @@
+{% extends "counter/base.html" %}{% load i18n tn25 %}
+{% block title %}{% translate "Tables" %} · {{ desk.business.name }}{% endblock %}
+{% block counter_class %} pos{% endblock %}
+{% block status_strip %}{% endblock %}
+{% block counter_body %}
+{% include "counter/_cashier_bar.html" with active="tables" %}
+<main class="page">
+  <div class="page-head"><h1>{% translate "Tables" %}</h1>
+    <p class="muted">{% translate "Tap a table to take its order. Walk-in guests: General (F2) or Parcel (F3) on the Bill screen." %}</p></div>
+  {% for group in areas %}
+  <section class="area">
+    <h2 class="area-name">{{ group.area.name }}</h2>
+    <div class="table-grid">
+      {% for row in group.tables %}
+      <form method="post" action="{% url 'counter-table-open' row.table.pk %}">{% csrf_token %}
+        <button type="submit" class="table-card {{ row.state }}">
+          <span class="table-name">{{ row.table.name }}</span>
+          <span class="table-state">{% if row.state == "free" %}{% translate "Free" %}{% elif row.state == "ordering" %}{% translate "Ordering" %}{% else %}{% translate "Bill printed" %}{% endif %}</span>
+          {% if row.state != "free" %}
+          <span class="table-total">{{ row.total|inr }}</span>
+          <span class="table-time">{% blocktranslate count minutes=row.minutes %}{{ minutes }} min{% plural %}{{ minutes }} min{% endblocktranslate %}</span>
+          {% endif %}
+        </button>
+      </form>
+      {% endfor %}
+    </div>
+  </section>
+  {% empty %}
+  <div class="card"><p class="muted">{% translate "No tables yet. The owner adds areas and tables on the owner pages." %}</p></div>
+  {% endfor %}
+</main>
+<footer class="keys">
+  <span><kbd>F1</kbd> {% translate "Bill" %}</span><span><kbd>F5</kbd> {% translate "Tables" %}</span>
+</footer>
+{% if printed or paid or kot %}
+<div class="done" id="printed" role="status">
+  <div class="done-card">
+    <div class="tick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    {% if paid %}
+    <p class="muted">{% blocktranslate with number=paid.number table=paid.table_name %}Bill {{ number }} paid. {{ table }} is free.{% endblocktranslate %}</p>
+    {% if change %}<p class="change-label">{% translate "Give change" %}</p><p class="change">{{ change|inr }}</p>
+    {% else %}<p class="change">{{ paid.total|inr }}</p>{% endif %}
+    {% elif printed %}
+    <p class="muted">{% blocktranslate with number=printed.number table=printed.table_name %}Bill {{ number }} printed for {{ table }}.{% endblocktranslate %}</p>
+    <p class="change">{{ printed.total|inr }}</p>
+    {% else %}
+    <p class="muted">{% if kot.table_name %}{{ kot.table_name }}{% endif %}</p>
+    <p class="change">{% blocktranslate with round=kot.round %}Round {{ round }} sent{% endblocktranslate %}</p>
+    {% endif %}
+    <div class="done-actions single">
+      <button type="button" class="primary" onclick="tn25Close()" id="next-bill">{% translate "OK" %} <kbd>Enter</kbd></button>
+    </div>
+  </div>
+</div>
+{% if printed %}
+<iframe class="print-frame" title="{% translate 'Bill to print' %}" src="{% url 'counter-bill-print' printed.pk %}?auto=1{% if kot %}&amp;kot={{ kot.pk }}{% endif %}"></iframe>
+{% elif kot and desk.counter.prints_kitchen %}
+<iframe class="print-frame" title="{% translate 'Kitchen ticket to print' %}" src="{% url 'counter-kitchen-print' kot.pk %}?auto=1"></iframe>
+{% endif %}
+{% endif %}
+<script>
+  function tn25Close() {
+    var done = document.getElementById("printed");
+    if (done) { done.remove(); }
+    history.replaceState(null, "", "{% url 'counter-tables' %}");
+  }
+  document.addEventListener("keydown", function (event) {
+    if (document.getElementById("printed") && (event.key === "Enter" || event.key === "Escape")) {
+      event.preventDefault(); tn25Close(); return;
+    }
+    var target = document.querySelector('[data-key="' + event.key + '"]');
+    if (target) { event.preventDefault(); target.click(); }
+  });
+</script>
+{% endblock %}

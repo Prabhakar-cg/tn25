@@ -18,6 +18,7 @@
 </div>
 <footer class="keys">
   <span><kbd>F2</kbd> {% translate "General" %}</span><span><kbd>F3</kbd> {% translate "Parcel" %}</span>
+  <span><kbd>F5</kbd> {% translate "Tables" %}</span><span><kbd>F7</kbd> {% translate "Send to kitchen" %}</span><span><kbd>F10</kbd> {% translate "Print table bill" %}</span>
   <span><kbd>F8</kbd> {% translate "Cash received" %}</span><span><kbd>F9</kbd> {% translate "Clear order" %}</span>
   <span><kbd>Esc</kbd> {% translate "Back to the code box" %}</span>
 </footer>
@@ -26,6 +27,7 @@
   <div class="done-card">
     <div class="tick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
     <p class="muted">{% blocktranslate with number=printed.number total=printed.total|inr %}Bill {{ number }} saved: {{ total }}.{% endblocktranslate %}</p>
+    {% if printed.token %}<p class="token-label">{% blocktranslate with token=printed.token %}Token {{ token }}{% endblocktranslate %}</p>{% endif %}
     {% if change %}<p class="change-label">{% translate "Give change" %}</p><p class="change">{{ change|inr }}</p>
     {% else %}<p class="change">{{ printed.total|inr }}</p>{% endif %}
     <div class="done-actions">
@@ -34,7 +36,7 @@
     </div>
   </div>
 </div>
-<iframe id="print-frame" class="print-frame" title="{% translate 'Bill to print' %}" src="{% url 'counter-bill-print' printed.pk %}?auto=1{% if reprint %}&amp;reprint=1{% endif %}" data-reprint="{% url 'counter-bill-print' printed.pk %}?auto=1&amp;reprint=1"></iframe>
+<iframe id="print-frame" class="print-frame" title="{% translate 'Bill to print' %}" src="{% url 'counter-bill-print' printed.pk %}?auto=1{% if reprint %}&amp;reprint=1{% endif %}{% if kot %}&amp;kot={{ kot.pk }}{% endif %}" data-reprint="{% url 'counter-bill-print' printed.pk %}?auto=1&amp;reprint=1"></iframe>
 {% endif %}
 <script>
   function tn25Print() {

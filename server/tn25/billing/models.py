@@ -78,8 +78,12 @@ class Order(Pushed, BusinessOwned):
 
     class Status(models.TextChoices):
         OPEN = "open", _("Open")
-        BILLED = "billed", _("Billed")
+        BILLED = "billed", _("Bill printed")  # issued, waiting for cash (table bills)
+        PAID = "paid", _("Paid")
         DISCARDED = "discarded", _("Discarded")
+
+    # A table is taken while its order is still ordering or its bill waits for cash.
+    TAKEN = (Status.OPEN, Status.BILLED)
 
     counter = models.ForeignKey("business.Counter", on_delete=models.PROTECT, related_name="+")
     bill_type = models.CharField(max_length=10, choices=BillType, default=BillType.GENERAL)
@@ -93,7 +97,15 @@ class Order(Pushed, BusinessOwned):
         return f"{self.get_bill_type_display()} {self.get_status_display()}"
 
 
-class OrderLine(BusinessOwned):
+class OrderLine(Pushed, BusinessOwned):
+    """One item on an order. Lines keep the price at the time they were added.
+
+    A line is pushed once it matters outside the counter: when it is sent to the kitchen,
+    removed after sending, or billed (T301). Edits before that stay on the counter, and a
+    line that was never sent may simply be deleted. A sent line is never deleted: removing
+    it lowers its quantity or marks it removed, and a CANCELLED kitchen ticket records it.
+    """
+
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="lines")
     item = models.ForeignKey("menu.MenuItem", on_delete=models.PROTECT, related_name="+")
     variant = models.ForeignKey(
@@ -108,6 +120,15 @@ class OrderLine(BusinessOwned):
     quantity = models.PositiveIntegerField(default=1)
     note = models.CharField(_("kitchen note"), max_length=120, blank=True)
     position = models.PositiveIntegerField(default=0)
+    ticket = models.ForeignKey(
+        "billing.KitchenTicket",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="sent_lines",
+        help_text="The kitchen round this line was sent in; empty until sent.",
+    )
+    removed = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["position", "created_at"]
@@ -117,6 +138,18 @@ class OrderLine(BusinessOwned):
 
     def __str__(self) -> str:
         return f"{self.quantity} x {self.name}"
+
+    @property
+    def sent(self) -> bool:
+        return self.ticket_id is not None
+
+    def push_now(self) -> bool:
+        return self.ticket_id is not None or self.removed
+
+    def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
+        if self.ticket_id is not None:
+            raise TypeError("A line sent to the kitchen is never deleted; remove it instead")
+        return super().delete(*args, **kwargs)
 
     def as_input(self) -> calc.LineInput:
         return calc.LineInput(
@@ -128,6 +161,52 @@ class OrderLine(BusinessOwned):
             packing_charge=self.packing_charge,
             hsn_sac=self.hsn_sac,
         )
+
+
+class KitchenTicket(Pushed, Immutable, BusinessOwned):
+    """One Send to kitchen (a round of new lines) or a cancellation of sent lines (FR-023).
+
+    The ticket keeps its own copy of what was printed, so the kitchen history of an order
+    survives moves, removals and menu changes.
+    """
+
+    class Kind(models.TextChoices):
+        ROUND = "round", _("Kitchen round")
+        CANCEL = "cancel", _("Cancelled")
+
+    counter = models.ForeignKey("business.Counter", on_delete=models.PROTECT, related_name="+")
+    order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="tickets")
+    kind = models.CharField(max_length=10, choices=Kind, default=Kind.ROUND)
+    round = models.PositiveIntegerField(null=True, blank=True)
+    bill_type = models.CharField(max_length=10, choices=BillType)
+    table_name = models.CharField(max_length=40, blank=True)
+    token = models.PositiveIntegerField(null=True, blank=True)
+    staff = models.ForeignKey("business.Staff", on_delete=models.PROTECT, related_name="+")
+    approved_by = models.ForeignKey(
+        "business.Staff", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    reason = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.get_kind_display()} {self.round or ''}".strip()
+
+
+class KitchenTicketLine(Pushed, Immutable, BusinessOwned):
+    ticket = models.ForeignKey(KitchenTicket, on_delete=models.PROTECT, related_name="lines")
+    order_line = models.ForeignKey(OrderLine, on_delete=models.PROTECT, related_name="+")
+    position = models.PositiveIntegerField()
+    name = models.CharField(max_length=120)
+    quantity = models.PositiveIntegerField()
+    note = models.CharField(max_length=120, blank=True)
+
+    class Meta:
+        ordering = ["position"]
+
+    def __str__(self) -> str:
+        return f"{self.quantity} x {self.name}"
 
 
 class NumberSeries(BusinessOwned):
@@ -165,6 +244,7 @@ class Bill(Pushed, Immutable, BusinessOwned):
     sequence = models.PositiveIntegerField()
     bill_type = models.CharField(max_length=10, choices=BillType)
     table_name = models.CharField(max_length=40, blank=True)
+    token = models.PositiveIntegerField(null=True, blank=True)
     business_day = models.DateField()
     composition = models.BooleanField(default=False)
     taxable = models.BigIntegerField()
@@ -180,10 +260,17 @@ class Bill(Pushed, Immutable, BusinessOwned):
                 fields=["counter", "financial_year", "sequence"], name="bill_sequence_unique"
             ),
         ]
-        indexes = [models.Index(fields=["business", "business_day"])]
+        indexes = [
+            models.Index(fields=["business", "business_day"]),
+            models.Index(fields=["counter", "business_day"]),
+        ]
 
     def __str__(self) -> str:
         return self.number
+
+    @property
+    def paid(self) -> bool:
+        return self.payments.exists()
 
 
 class BillLine(Pushed, Immutable, BusinessOwned):

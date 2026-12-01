@@ -19,6 +19,7 @@ urlpatterns = [
     path("counters/", views.counters, name="owner-counters"),
     path("bills/", views.bills, name="owner-bills"),
     path("bills/<uuid:pk>/", views.bill_detail, name="owner-bill"),
+    path("counters/<uuid:pk>/settings/", views.counter_settings, name="owner-counter-settings"),
     path("counters/<uuid:pk>/pair/", views.pair_counter, name="owner-counter-pair"),
     path("counters/tokens/<uuid:pk>/revoke/", views.revoke_token, name="owner-token-revoke"),
     path("hide/<str:kind>/<uuid:pk>/", views.toggle_hidden, name="owner-toggle-hidden"),

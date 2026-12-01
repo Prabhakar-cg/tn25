@@ -2,7 +2,8 @@
 
 Seeds 500 menu items and 100,000 issued bills (``TN25_PERF_BILLS`` changes the count), then
 times the cashier's actions through the Django test client with no network: open the screen,
-add by code, change quantity, and pay (issue and save the bill). Each action runs 20 times
+add by code, change quantity, pay (issue and save the bill), the tables screen and a table's
+Send to kitchen (M3). Each action runs 20 times
 after a warm-up; the slowest run, not the average, must stay under the limit.
 """
 
@@ -20,6 +21,7 @@ from tn25.billing.models import Bill, BillLine, NumberSeries, Order, Payment, Sh
 from tn25.business.models import Counter, Staff
 from tn25.counter.models import CounterConfig
 from tn25.menu.models import Category, MenuItem
+from tn25.seating.models import Area, Table
 
 pytestmark = [pytest.mark.django_db, pytest.mark.slow]
 
@@ -63,7 +65,7 @@ def seed(business):
     for first in range(0, BILLS, chunk):
         numbers = range(first + 1, min(first + chunk, BILLS) + 1)
         orders = Order.objects.bulk_create(
-            Order(business=business, counter=counter, created_by=cashier, status="billed")
+            Order(business=business, counter=counter, created_by=cashier, status="paid")
             for _ in numbers
         )
         bills = Bill.objects.bulk_create(
@@ -103,6 +105,11 @@ def seed(business):
             for bill in bills
         )
         Payment.objects.bulk_create(Payment(business=business, bill=b, amount=3150) for b in bills)
+    Counter.objects.filter(pk=counter.pk).update(kitchen_tickets="print", tokens_enabled=True)
+    for a in range(2):
+        area = Area.objects.create(business=business, name=f"Area {a}", position=a)
+        for t in range(10):
+            Table.objects.create(business=business, area=area, name=f"T{a * 10 + t + 1}")
     NumberSeries.objects.create(
         business=business, counter=counter, kind="bill", financial_year=2025, last=BILLS
     )
@@ -164,6 +171,20 @@ def test_billing_actions_stay_fast_with_a_year_of_bills(client, business):
             "change quantity": timed(quantity),
             "add and pay (issue bill)": timed(pay),
         }
+
+        def tables():
+            assert client.get("/counter/tables/").status_code == 200
+
+        table = Table.objects.get(name="T1")
+        client.post(f"/counter/tables/{table.pk}/open/")
+
+        def send():
+            order = add()["order"]
+            response = client.post("/counter/bill/send/", {"order": order}, HTTP_HX_REQUEST="1")
+            assert response.status_code == 204
+
+        results["tables screen"] = timed(tables)
+        results["add and send to kitchen"] = timed(send)
     report = []
     for name, runs in results.items():
         report.append(

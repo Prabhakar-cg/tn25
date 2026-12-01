@@ -48,9 +48,6 @@ class Business(Versioned):
     bill_header = models.TextField(_("bill header"), blank=True)
     bill_footer = models.TextField(_("bill footer"), blank=True, default=default_bill_footer)
     day_cutoff = models.TimeField(_("business day ends at"), default=time(4, 0))
-    tokens_enabled = models.BooleanField(
-        _("token numbers on General and Parcel bills"), default=False
-    )
     idle_lock_minutes = models.PositiveSmallIntegerField(
         _("lock the counter after idle minutes"),
         default=5,
@@ -99,6 +96,24 @@ class Counter(ServerOwned):
         help_text=_("1-3 capital letters or digits, starting with a letter. Example: A"),
     )
 
+    class KitchenTickets(models.TextChoices):
+        PRINT = "print", _("Print kitchen tickets")
+        NONE = "none", _("No kitchen tickets")
+
+    # Settings of this counter, not the whole business, so branches can differ.
+    kitchen_tickets = models.CharField(
+        _("kitchen tickets"),
+        max_length=10,
+        choices=KitchenTickets,
+        default=KitchenTickets.NONE,
+        help_text=_("Kitchen screens come later. Until then: print, or none."),
+    )
+    tokens_enabled = models.BooleanField(
+        _("token numbers on General and Parcel bills"),
+        default=False,
+        help_text=_("Starts at 1 each business day. Never replaces the bill number."),
+    )
+
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["business", "series"], name="counter_series_unique")
@@ -106,6 +121,10 @@ class Counter(ServerOwned):
 
     def __str__(self) -> str:
         return self.name
+
+    @property
+    def prints_kitchen(self) -> bool:
+        return self.kitchen_tickets == self.KitchenTickets.PRINT
 
 
 class Staff(ServerOwned):

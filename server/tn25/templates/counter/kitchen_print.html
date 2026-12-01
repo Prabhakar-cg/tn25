@@ -1,0 +1,12 @@
+{% load i18n %}<!DOCTYPE html>
+<html lang="{{ LANGUAGE_CODE|default:'en' }}">
+<head>
+<meta charset="utf-8">
+<title>{% translate "Kitchen ticket" %}</title>
+{% include "counter/_print_style.html" %}
+</head>
+<body>
+  {% include "counter/_kitchen_ticket.html" %}
+  {% include "counter/_autoprint.html" %}
+</body>
+</html>

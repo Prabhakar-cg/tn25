@@ -214,7 +214,74 @@ import. M2 already shows today's sales on the owner home page.
 
 ## M3 — Tables and kitchen (US4)
 
-Tasks written when M2 is merged. Carried over from the PR #9 review:
+**Goal**: the cashier runs dine-in tables: open a table, send items to the kitchen in rounds,
+remove a sent item with the owner PIN (a CANCELLED ticket prints), move the order to another
+table, print the bill, record cash and see the table free again. General and Parcel bills get
+an optional daily token and a kitchen ticket when the counter prints them.
+
+**Done when**: on the laptop, tables T1 and T3 each get two kitchen rounds (tickets print to
+PDF with table, round, time, new items and notes); one sent item is removed with the owner PIN
+and a CANCELLED ticket prints; T3 moves to T5; both bills print, cash is recorded and the tables
+show free; with tokens on, a General bill prints token 1 and the next one token 2; everything
+reaches the Pi once.
+
+**Not in M3**: cancelling a printed bill and adding to it afterwards (M4: owner-PIN cancel and a
+new bill), discounts, shift close, a separate kitchen printer (M5: until then tickets print to
+the Windows default printer like bills), merging and splitting tables (out of phase 1).
+
+Decided 2026-12-01: Print bill on a table first sends any items not yet sent to the kitchen as a
+last round (its ticket prints with the bill). Kitchen tickets and tokens are settings of each
+counter, not the whole business, so branches can differ later.
+
+### Data
+
+- [x] T310 [US4] Models: KitchenTicket (round or cancel, round number, table, token, cashier,
+  approver and reason for a cancel) and KitchenTicketLine (frozen name, quantity, note), both
+  pushed and never changed; OrderLine gets the round it was sent in and a removed flag; Order
+  gets a Paid status (billed means bill printed, waiting for cash; earlier bills migrated);
+  Bill gets an optional token; Counter gets "kitchen tickets: print or none" (default none) and
+  "token numbers" (moved from Business, value copied). Tests
+- [x] T301 [US4] (carried from PR #9) Push OrderLine with the kitchen rounds: a line is queued
+  when it is sent, removed or billed; edits before that stay on the counter; a sent line is
+  never deleted. Server stores OrderLine, KitchenTicket and KitchenTicketLine. Tests
+
+### Services
+
+- [x] T311 [US4] `billing/kitchen.py`: send to kitchen (one ticket with only the unsent lines,
+  next round number), remove sent quantity with owner PIN and reason (CANCELLED ticket, audit),
+  move an open order to a free table (audit). One order per table at a time. Tests
+- [x] T312 [US4] `issue_bill` without payment for tables (unsent items sent first), then
+  `record_payment` marks the order paid and frees the table; General and Parcel bills are paid
+  on issue as before, get a kitchen ticket when the counter prints them, and a token (restarts
+  at 1 each business day, per counter) when tokens are on. Tests
+- [x] T313 Owner PIN check at the counter: any owner's PIN, sharing the 5-tries lockout. Tests
+
+### Screens
+
+- [x] T320 [US4] Tables screen (F5): tables by area showing free, ordering or bill printed,
+  running total and minutes since opened; tap to open the table on the billing screen
+- [x] T321 [US4] Table order on the billing screen: sent lines marked with their round and
+  locked, new lines editable; Send to kitchen, Print bill, Move table; after the bill prints,
+  Record cash with quick notes and change; adding items to a printed bill is refused
+- [x] T322 [US4] Kitchen ticket print page (large table or token, round, time, cashier, lines,
+  notes; CANCELLED tickets marked); bill shows the token large; General/Parcel bill and its
+  ticket print as one job
+- [x] T323 Owner Counters page: kitchen tickets and token settings per counter
+- [x] T302 (carried from PR #9) Fix the pay-guard comment in `counter/billing_views.py`:
+  ₹100 crore in paise is 12 digits, not 11
+
+### Trying it
+
+- [x] T340 Demo hotel: a new demo hotel's counter prints kitchen tickets. An existing demo
+  hotel keeps its settings (`--add-missing` adds dishes only): turn them on on the Counters page
+- [x] T341 Trial scenario automated in `tests/test_tables_kitchen.py` (plus
+  `tests/test_m3_migrations.py` for M2 data); speed test covers the tables screen and Send to
+  kitchen (100,000 bills: slowest 105 ms in the cloud). Same dish from several rounds is one
+  bill line unless its kitchen note differs
+- [ ] T342 Try M3 with Prabha on the Pi and laptop (see Done when); fix what comes up
+- [ ] T343 Open the M3 pull request into `develop` after Prabha's OK
+
+### Carried over from the PR #9 review
 
 - [x] T300 Clock check across restarts (done in PR #9): the drift is saved with the system's
   boot id (Windows `BootId`, Linux `boot_id`), so any restart shows whatever the new uptime.

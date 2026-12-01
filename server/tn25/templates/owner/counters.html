@@ -2,7 +2,7 @@
 {% block title %}{% translate "Counters" %}{% endblock %}
 {% block content %}
 <h1>{% translate "Counters" %}</h1>
-{% for counter in counters %}
+{% for counter, settings_form in counters %}
 <div class="panel">
   <h2>{{ counter.name }} <span class="muted">{% translate "series" %} {{ counter.series }}</span>
     {% include "owner/_hide_button.html" with kind="counter" obj=counter %}</h2>
@@ -14,6 +14,9 @@
     {% empty %}<tr><td class="muted">{% translate "Not paired yet." %}</td></tr>
     {% endfor %}
   </table>
+  <form method="post" action="{% url 'owner-counter-settings' counter.pk %}" class="inline-row">{% csrf_token %}
+    {{ settings_form.as_p }}<button type="submit" class="secondary">{% translate "Save" %}</button>
+  </form>
   {% if not counter.hidden %}
   <form method="post" action="{% url 'owner-counter-pair' counter.pk %}">{% csrf_token %}<button type="submit">{% translate "Pair a PC as this counter" %}</button></form>
   {% endif %}

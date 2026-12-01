@@ -1,0 +1,19 @@
+{% if auto %}<script>
+  window.addEventListener("afterprint", function () {
+    // Give the keyboard back to the cashier's screen, so Enter works on it straight away.
+    try {
+      window.parent.focus();
+      var next = window.parent.document.getElementById("next-bill");
+      if (next) { next.focus(); }
+    } catch (e) { /* opened on its own, not in the screen's frame */ }
+  });
+  window.addEventListener("keydown", function (event) {
+    // Focus can stay in this hidden frame after printing: pass Enter and Esc to the screen.
+    if (event.key !== "Enter" && event.key !== "Escape") { return; }
+    try {
+      var next = window.parent.document.getElementById("next-bill");
+      if (next && window.parent !== window) { event.preventDefault(); next.click(); window.parent.focus(); }
+    } catch (e) { /* opened on its own */ }
+  });
+  window.addEventListener("load", function () { window.focus(); window.print(); });
+</script>{% endif %}
