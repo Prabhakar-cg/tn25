@@ -114,12 +114,13 @@ class Batch:
             # entry_id is a parsed UUID and the label comes from the app registry; the error
             # text may echo pushed values, so line breaks are taken out before logging.
             error = str(exc).replace("\r", " ").replace("\n", " ")
+            name = model._meta.label
             if isinstance(exc, OperationalError):
-                logger.warning("Push entry %s (%s) to retry: %s", entry_id, label, error)
+                logger.warning("Push entry %s (%s) to retry: %s", entry_id, name, error)
                 raise RetryLaterError from exc
             if received.exists():
                 return DUPLICATE  # the same entry, stored by a resend running at the same time
-            logger.warning("Push entry %s (%s) not stored: %s", entry_id, model._meta.label, error)
+            logger.warning("Push entry %s (%s) not stored: %s", entry_id, name, error)
             raise RejectedError(_("The server could not store this entry.")) from exc
         if status == ACCEPTED:
             self.stored.setdefault(label, set()).add(object_id)
