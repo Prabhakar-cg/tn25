@@ -28,7 +28,9 @@ jobs:
         working-directory: server
         env:
           DJANGO_SECRET_KEY: ci-only-not-a-secret
-        run: uv run pytest -q --cov --cov-report=xml:coverage.xml
+        # The speed test runs without coverage in CI (ci.yml): timings under the coverage
+        # tracer measure the tracer, not the counter.
+        run: uv run pytest -q --cov --cov-report=xml:coverage.xml --ignore=tests/perf
       - name: Cache SonarQube packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
