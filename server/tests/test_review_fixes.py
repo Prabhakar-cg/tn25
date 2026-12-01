@@ -73,12 +73,13 @@ def _old_boot(config, drift=30):
     config.clock_checked_at = timezone.now() - timedelta(hours=24)
     config.clock_checked_mono = 3_600.0
     config.clock_seen_mono = 14 * 3_600.0
-    config.clock_boot_id = ""  # measured before boot ids were kept: uptime decides
+    config.clock_boot_id = ""
     config.save()
     return config
 
 
-def test_a_restart_with_a_longer_uptime_keeps_the_measured_drift():
+@mock.patch("tn25.counter.models.boot_id", return_value="")  # no boot id here
+def test_a_restart_with_a_longer_uptime_keeps_the_measured_drift(_boot_id):
     config = _old_boot(CounterConfig.load())
     # Restarted offline this morning; up 2 hours, more than the reading taken with the drift.
     with mock.patch("tn25.counter.models.time.monotonic", return_value=2 * 3_600.0):
@@ -104,7 +105,10 @@ def test_a_restart_with_a_longer_uptime_keeps_the_measured_drift():
 )
 def test_any_restart_before_the_last_noted_uptime_keeps_the_drift(uptime):
     config = _old_boot(CounterConfig.load(), drift=-45)
-    with mock.patch("tn25.counter.models.time.monotonic", return_value=uptime):
+    with (
+        mock.patch("tn25.counter.models.boot_id", return_value=""),  # a system with no boot id
+        mock.patch("tn25.counter.models.time.monotonic", return_value=uptime),
+    ):
         assert config.current_drift() == -45
         assert config.note_uptime() is True
         assert abs(config.current_drift() + 45) <= 1
@@ -142,23 +146,63 @@ def test_the_same_boot_id_still_catches_a_clock_change():
             assert config.clock_state == "block"
 
 
-def test_boot_id_reads_the_system_id(tmp_path):
+@given(uptime=st.floats(min_value=0, max_value=10 * 24 * 3_600))
+@hyp_settings(
+    max_examples=50, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+def test_a_drift_saved_before_boot_ids_counts_as_another_boot(uptime):
+    """After the update that adds boot ids, an older measurement is never compared across
+    boots, whatever the uptime: the measured drift is used and the check moves to this boot."""
+    config = _old_boot(CounterConfig.load(), drift=15)  # saved with no boot id
+    with (
+        mock.patch("tn25.counter.models.boot_id", return_value="windows:7"),
+        mock.patch("tn25.counter.models.time.monotonic", return_value=uptime),
+    ):
+        assert config.current_drift() == 15
+        assert config.note_uptime() is True
+        assert abs(config.current_drift() - 15) <= 1
+    config.refresh_from_db()
+    assert config.clock_boot_id == "windows:7"
+
+
+@pytest.fixture
+def fresh_boot_id():
     from tn25.counter import boot
 
     boot.boot_id.cache_clear()
-    try:
-        id_file = tmp_path / "boot_id"
-        id_file.write_text("abc\n")
+    yield boot
+    boot.boot_id.cache_clear()
+
+
+def test_boot_id_reads_the_linux_id(fresh_boot_id, tmp_path):
+    boot = fresh_boot_id
+    id_file = tmp_path / "boot_id"
+    id_file.write_text("abc\n")
+    with mock.patch.object(boot.sys, "platform", "linux"):
         with mock.patch.object(boot, "LINUX_FILE", id_file):
             assert boot.boot_id() == "linux:abc"
         boot.boot_id.cache_clear()
         with mock.patch.object(boot, "LINUX_FILE", tmp_path / "missing"):
             assert boot.boot_id() == ""
-    finally:
+
+
+def test_boot_id_reads_the_windows_boot_counter(fresh_boot_id):
+    boot = fresh_boot_id
+    winreg = mock.MagicMock()
+    winreg.QueryValueEx.return_value = (42, 4)
+    with (
+        mock.patch.object(boot.sys, "platform", "win32"),
+        mock.patch.dict("sys.modules", {"winreg": winreg}),
+    ):
+        assert boot.boot_id() == "windows:42"
+        winreg.OpenKey.assert_called_once_with(winreg.HKEY_LOCAL_MACHINE, boot.WINDOWS_KEY)
         boot.boot_id.cache_clear()
+        winreg.OpenKey.side_effect = OSError("no such key")
+        assert boot.boot_id() == ""
 
 
-def test_the_worker_notes_uptime_once_a_minute():
+@mock.patch("tn25.counter.models.boot_id", return_value="")  # no boot id here
+def test_the_worker_notes_uptime_once_a_minute(_boot_id):
     config = CounterConfig.load()
     with mock.patch("tn25.counter.models.time.monotonic", return_value=1_000.0):
         assert config.note_uptime() is False

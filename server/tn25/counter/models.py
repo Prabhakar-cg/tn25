@@ -91,11 +91,13 @@ class CounterConfig(models.Model):
     def _restarted(self, mono: float) -> bool:
         """True when this is a later boot than the one the drift was measured in.
 
-        The system's boot id decides when both it and the saved one are known. Otherwise a
-        monotonic clock behind an earlier reading shows it started again.
+        The system's boot id decides whenever this PC has one: a drift saved without an id
+        (before ids were kept) counts as another boot, so it is used as measured and the check
+        moves onto this boot. Only a system with no boot id at all falls back to the monotonic
+        clock being behind an earlier reading.
         """
         current = boot_id()
-        if current and self.clock_boot_id:
+        if current:
             return current != self.clock_boot_id
         readings = [r for r in (self.clock_checked_mono, self.clock_seen_mono) if r is not None]
         return any(mono < reading for reading in readings)
