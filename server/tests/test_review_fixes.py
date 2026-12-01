@@ -10,6 +10,9 @@ from django.conf import settings
 from django.db import connection
 from django.test import override_settings
 from django.utils import timezone
+from hypothesis import HealthCheck, given
+from hypothesis import settings as hyp_settings
+from hypothesis import strategies as st
 
 from tn25.core import checks
 from tn25.counter import sync as counter_sync
@@ -91,6 +94,29 @@ def test_the_flag_is_cleared_when_a_pull_fails(db):
     with pytest.raises(SyncError):
         counter_sync.pull(config, client)
     assert CounterConfig.load().pulling_since is None
+
+
+@hyp_settings(suppress_health_check=[HealthCheck.function_scoped_fixture], deadline=None)
+@given(takeover=st.one_of(st.none(), st.integers(min_value=1, max_value=24 * 60)))
+def test_a_finished_pull_releases_only_its_own_claim(db, takeover):
+    """A pull that ran long and lost its claim to a later pull leaves that pull's claim alone."""
+    config = paired()
+    CounterConfig.objects.update(pulling_since=None)
+    later = None
+
+    def slow_page(cursor):
+        nonlocal later
+        if takeover is not None:
+            # Another pull (pairing screen or worker) took over the stale claim meanwhile.
+            later = timezone.now() + timedelta(minutes=takeover)
+            CounterConfig.objects.update(pulling_since=later)
+        return {"records": [], "cursor": 0, "more": False,
+                "server_time": timezone.now().isoformat()}  # fmt: skip
+
+    client = mock.Mock()
+    client.pull.side_effect = slow_page
+    counter_sync.pull(config, client)
+    assert CounterConfig.load().pulling_since == later
 
 
 def test_sync_now_pressed_during_a_pull_is_kept(db):
