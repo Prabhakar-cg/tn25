@@ -52,7 +52,7 @@ written and tested once.
 
 - Counters pair with a one-time code from the owner dashboard and get a revocable device token.
 - Cashiers log in with an offline PIN; owner PIN for cancel, discount and old-bill reprint.
-- Owner web login via django-allauth (email + password, rate limiting, HTTPS only). MFA in phase 5.
+- Owner web login via django-allauth (email + password, rate limiting, HTTPS only). MFA in phase 6.
 
 ## Deployment
 
@@ -60,7 +60,7 @@ written and tested once.
 | --- | --- | --- |
 | MVP | Raspberry Pi (8 GB), Raspberry Pi OS 64-bit, native install by `deploy/setup.sh`: PostgreSQL, Redis, Caddy, Python; Gunicorn, Celery worker and beat as systemd services; database on SSD; nightly backup to USB | Owner's Windows laptop via `counter/install.ps1` |
 | Single-PC (M7) | Server role on the counter PC itself: same Django code on SQLite, one business, owner pages on 127.0.0.1 | Same PC, paired to the local server at install |
-| Pilot and later | Docker Compose in an Indian cloud region or on the owner's server | Signed bundle installed by script; native apps in phase 6 |
+| Pilot and later | Docker Compose in an Indian cloud region or on the owner's server | Signed bundle installed by script; native apps in phase 7 |
 
 ## Repository layout
 

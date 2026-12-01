@@ -285,7 +285,7 @@ bills, average bill, sales by hour, top 10 items, cancellations and discounts wi
 approved them, and shift cash differences.
 
 **Why this priority**: valuable, but billing must work first; the full morning insight comes
-in phase 3.
+in phase 4.
 
 **Independent Test**: issue 20 bills at the counter, then open the dashboard on a phone and
 see figures that match the counter's shift report.
@@ -552,8 +552,8 @@ day on the owner pages. Restart the PC and check that nothing is lost.
   to be reachable; only the sold-out switch changes at the counter (decided 2026-11-29).
 - Phase 1 bills are B2C. A customer's GSTIN on the bill (B2B) is not collected in phase 1.
 - No customer personal data (name, phone) is collected in phase 1.
-- Bills print in English; Tamil bills come in phase 5.
-- Kitchen screens and waiter phones are phase 5; the setting exists with "printer" or "none".
+- Bills print in English; Tamil bills come in phase 6.
+- Kitchen screens and waiter phones are phase 6; the setting exists with "printer" or "none".
 - UPI, card, split bills and credit (khata) are phase 2.
 
 ## Open questions for the owner
