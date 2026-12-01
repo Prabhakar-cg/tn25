@@ -39,6 +39,8 @@ def tick() -> dict[str, bool]:
     """Do whatever is due now. Returns which jobs ran."""
     ran = {"pull": False, "push": False, "safety_copy": False, "nightly": False}
     config = CounterConfig.load()
+    if config.note_uptime():
+        log.info("restart seen: clock check moved onto this boot")
     now = timezone.now()
     requested = config.sync_requested
     if config.due(now):

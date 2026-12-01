@@ -10,6 +10,8 @@ from django.utils import timezone
 
 from tn25.core.ids import uuid7
 
+UPTIME_NOTE_SECONDS = 60  # how often the worker saves the monotonic clock (T300)
+
 
 class CounterConfig(models.Model):
     """One row (id 1) on each counter PC. Timings are settings, not constants (plan topic 4)."""
@@ -35,6 +37,9 @@ class CounterConfig(models.Model):
     # moved while offline shows at once (T200).
     clock_checked_at = models.DateTimeField(null=True, blank=True)
     clock_checked_mono = models.FloatField(null=True, blank=True)
+    # This PC's monotonic clock as the worker last saw it, so a restart shows even when the new
+    # uptime is already higher than the reading taken with the drift (T300).
+    clock_seen_mono = models.FloatField(null=True, blank=True)
     # One pull at a time (T202): set while a pull runs.
     pulling_since = models.DateTimeField(null=True, blank=True)
     sync_requested = models.BooleanField(default=False)
@@ -77,21 +82,49 @@ class CounterConfig(models.Model):
         now = timezone.now()
         self.clock_drift_seconds = round((server_time - now).total_seconds())
         self.clock_checked_at = now
-        self.clock_checked_mono = time.monotonic()
+        self.clock_checked_mono = self.clock_seen_mono = time.monotonic()
+
+    def _restarted(self, mono: float) -> bool:
+        """True when the monotonic clock is behind a reading taken earlier: it started again."""
+        readings = [r for r in (self.clock_checked_mono, self.clock_seen_mono) if r is not None]
+        return any(mono < reading for reading in readings)
+
+    def note_uptime(self) -> bool:
+        """Called by the worker each round (T300). Returns True after a restart.
+
+        The worker starts with Windows and notes the monotonic clock at least once a minute,
+        so the first round after a restart sees a reading below the last one. The clock check
+        is then moved onto this boot, keeping the drift measured at the last sync.
+        """
+        mono = time.monotonic()
+        fields = ["clock_seen_mono"]
+        restarted = self._restarted(mono)
+        if restarted:
+            if self.clock_checked_at is not None:
+                self.clock_checked_at = timezone.now()
+                self.clock_checked_mono = mono
+                fields += ["clock_checked_at", "clock_checked_mono"]
+        elif self.clock_seen_mono is not None and mono - self.clock_seen_mono < UPTIME_NOTE_SECONDS:
+            return False
+        self.clock_seen_mono = mono
+        self.save(update_fields=fields)
+        return restarted
 
     def current_drift(self) -> int:
         """The measured drift, corrected for any change of this PC's clock since (T200).
 
         The monotonic clock is not moved when someone changes the date and time, so the gap
         between how far it and the wall clock have moved is exactly the change. After a
-        restart the monotonic clock starts again and the measured drift is used as it is.
+        restart the monotonic clock starts again and the measured drift is used as it is
+        until the worker moves the check onto the new boot (``note_uptime``).
         """
         drift = self.clock_drift_seconds or 0
         if self.clock_checked_at is None or self.clock_checked_mono is None:
             return drift
-        mono_gone = time.monotonic() - self.clock_checked_mono
-        if mono_gone < 0:
+        mono = time.monotonic()
+        if self._restarted(mono):
             return drift
+        mono_gone = mono - self.clock_checked_mono
         wall_gone = (timezone.now() - self.clock_checked_at).total_seconds()
         return round(drift - (wall_gone - mono_gone))
 

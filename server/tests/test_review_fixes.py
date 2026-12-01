@@ -63,6 +63,65 @@ def test_after_a_restart_the_measured_drift_is_used():
     assert config.clock_state == "warn"
 
 
+# T300: a restart is seen even when the new uptime is higher than the saved reading.
+
+
+def _old_boot(config, drift=30):
+    """Drift measured an hour into yesterday's boot; the worker last noted 14 hours of uptime."""
+    config.clock_drift_seconds = drift
+    config.clock_checked_at = timezone.now() - timedelta(hours=24)
+    config.clock_checked_mono = 3_600.0
+    config.clock_seen_mono = 14 * 3_600.0
+    config.save()
+    return config
+
+
+def test_a_restart_with_a_longer_uptime_keeps_the_measured_drift():
+    config = _old_boot(CounterConfig.load())
+    # Restarted offline this morning; up 2 hours, more than the reading taken with the drift.
+    with mock.patch("tn25.counter.models.time.monotonic", return_value=2 * 3_600.0):
+        assert config.current_drift() == 30
+        assert config.clock_state == "ok"
+        assert config.note_uptime() is True
+    config.refresh_from_db()
+    assert config.clock_checked_mono == config.clock_seen_mono == 2 * 3_600.0
+    assert abs((timezone.now() - config.clock_checked_at).total_seconds()) < 5
+    # On the new boot a clock change is seen again.
+    later = timezone.now() + timedelta(hours=2)
+    with (
+        mock.patch("tn25.counter.models.time.monotonic", return_value=2 * 3_600.0 + 60),
+        mock.patch("tn25.counter.models.timezone.now", return_value=later),
+    ):
+        assert config.note_uptime() is False
+        assert config.clock_state == "block"
+
+
+@given(uptime=st.floats(min_value=0, max_value=14 * 3_600 - 1))
+@hyp_settings(
+    max_examples=50, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+def test_any_restart_before_the_last_noted_uptime_keeps_the_drift(uptime):
+    config = _old_boot(CounterConfig.load(), drift=-45)
+    with mock.patch("tn25.counter.models.time.monotonic", return_value=uptime):
+        assert config.current_drift() == -45
+        assert config.note_uptime() is True
+        assert abs(config.current_drift() + 45) <= 1
+
+
+def test_the_worker_notes_uptime_once_a_minute():
+    config = CounterConfig.load()
+    with mock.patch("tn25.counter.models.time.monotonic", return_value=1_000.0):
+        assert config.note_uptime() is False
+    with mock.patch("tn25.counter.models.time.monotonic", return_value=1_030.0):
+        config.note_uptime()
+    config.refresh_from_db()
+    assert config.clock_seen_mono == 1_000.0
+    with mock.patch("tn25.counter.models.time.monotonic", return_value=1_061.0):
+        config.note_uptime()
+    config.refresh_from_db()
+    assert config.clock_seen_mono == 1_061.0
+
+
 # T202: one pull at a time.
 
 
