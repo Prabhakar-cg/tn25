@@ -9,6 +9,7 @@ from django.db import models
 from django.utils import timezone
 
 from tn25.core.ids import uuid7
+from tn25.counter.boot import boot_id
 
 UPTIME_NOTE_SECONDS = 60  # how often the worker saves the monotonic clock (T300)
 
@@ -40,6 +41,8 @@ class CounterConfig(models.Model):
     # This PC's monotonic clock as the worker last saw it, so a restart shows even when the new
     # uptime is already higher than the reading taken with the drift (T300).
     clock_seen_mono = models.FloatField(null=True, blank=True)
+    # The operating system's id for the boot the drift was measured in (tn25.counter.boot).
+    clock_boot_id = models.CharField(max_length=80, blank=True, default="")
     # One pull at a time (T202): set while a pull runs.
     pulling_since = models.DateTimeField(null=True, blank=True)
     sync_requested = models.BooleanField(default=False)
@@ -83,18 +86,26 @@ class CounterConfig(models.Model):
         self.clock_drift_seconds = round((server_time - now).total_seconds())
         self.clock_checked_at = now
         self.clock_checked_mono = self.clock_seen_mono = time.monotonic()
+        self.clock_boot_id = boot_id()
 
     def _restarted(self, mono: float) -> bool:
-        """True when the monotonic clock is behind a reading taken earlier: it started again."""
+        """True when this is a later boot than the one the drift was measured in.
+
+        The system's boot id decides when both it and the saved one are known. Otherwise a
+        monotonic clock behind an earlier reading shows it started again.
+        """
+        current = boot_id()
+        if current and self.clock_boot_id:
+            return current != self.clock_boot_id
         readings = [r for r in (self.clock_checked_mono, self.clock_seen_mono) if r is not None]
         return any(mono < reading for reading in readings)
 
     def note_uptime(self) -> bool:
         """Called by the worker each round (T300). Returns True after a restart.
 
-        The worker starts with Windows and notes the monotonic clock at least once a minute,
-        so the first round after a restart sees a reading below the last one. The clock check
-        is then moved onto this boot, keeping the drift measured at the last sync.
+        A restart shows as a new system boot id, or, where the system gives none, as a
+        monotonic clock below the last reading the worker noted (at least once a minute). The
+        clock check is then moved onto this boot, keeping the drift measured at the last sync.
         """
         mono = time.monotonic()
         fields = ["clock_seen_mono"]
@@ -103,7 +114,8 @@ class CounterConfig(models.Model):
             if self.clock_checked_at is not None:
                 self.clock_checked_at = timezone.now()
                 self.clock_checked_mono = mono
-                fields += ["clock_checked_at", "clock_checked_mono"]
+                self.clock_boot_id = boot_id()
+                fields += ["clock_checked_at", "clock_checked_mono", "clock_boot_id"]
         elif self.clock_seen_mono is not None and mono - self.clock_seen_mono < UPTIME_NOTE_SECONDS:
             return False
         self.clock_seen_mono = mono

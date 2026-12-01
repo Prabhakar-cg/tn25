@@ -135,7 +135,7 @@ def _pull(config: CounterConfig, client: Puller | None = None) -> int:
     config.save(
         update_fields=[
             "last_attempt_at", "cursor", "clock_drift_seconds", "clock_checked_at",
-            "clock_checked_mono", "first_pull_done",
+            "clock_checked_mono", "clock_seen_mono", "clock_boot_id", "first_pull_done",
             "last_sync_at", "offline_since", "last_error",
         ]
     )  # fmt: skip

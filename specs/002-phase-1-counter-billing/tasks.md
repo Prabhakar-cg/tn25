@@ -216,11 +216,12 @@ import. M2 already shows today's sales on the owner home page.
 
 Tasks written when M2 is merged. Carried over from the PR #9 review:
 
-- [x] T300 Clock check across restarts (done in PR #9): the worker notes the monotonic clock
-  at least once a minute (`clock_seen_mono`), so a restart shows even when the new uptime is
-  higher than the reading taken with the drift. After a restart the saved drift is used and
-  the check moves onto the new boot; the `clock_block_seconds` billing block is unchanged.
-  Tests: `test_a_restart_with_a_longer_uptime_keeps_the_measured_drift` and friends.
+- [x] T300 Clock check across restarts (done in PR #9): the drift is saved with the system's
+  boot id (Windows `BootId`, Linux `boot_id`), so any restart shows whatever the new uptime.
+  Where no boot id is available, the worker's uptime noted at least once a minute
+  (`clock_seen_mono`) is the fallback. After a restart the saved drift is used and the check
+  moves onto the new boot; the `clock_block_seconds` billing block is unchanged. Tests:
+  `test_a_new_boot_id_is_a_restart_whatever_the_uptime` and the other restart tests.
 
 ## M4 — Control (US5, US6)
 

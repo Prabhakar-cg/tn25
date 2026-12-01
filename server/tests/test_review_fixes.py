@@ -55,7 +55,8 @@ def test_time_passing_normally_keeps_the_drift():
     assert abs(config.current_drift() - 30) <= 1
 
 
-def test_after_a_restart_the_measured_drift_is_used():
+@mock.patch("tn25.counter.models.boot_id", return_value="")  # a system with no boot id
+def test_after_a_restart_the_measured_drift_is_used(_boot_id):
     config = CounterConfig.load()
     config.record_drift(timezone.now() + timedelta(seconds=400))
     config.clock_checked_mono = time.monotonic() + 10_000  # monotonic clock started again
@@ -72,6 +73,7 @@ def _old_boot(config, drift=30):
     config.clock_checked_at = timezone.now() - timedelta(hours=24)
     config.clock_checked_mono = 3_600.0
     config.clock_seen_mono = 14 * 3_600.0
+    config.clock_boot_id = ""  # measured before boot ids were kept: uptime decides
     config.save()
     return config
 
@@ -106,6 +108,54 @@ def test_any_restart_before_the_last_noted_uptime_keeps_the_drift(uptime):
         assert config.current_drift() == -45
         assert config.note_uptime() is True
         assert abs(config.current_drift() + 45) <= 1
+
+
+@given(uptime=st.floats(min_value=0, max_value=10 * 24 * 3_600))
+@hyp_settings(
+    max_examples=50, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+def test_a_new_boot_id_is_a_restart_whatever_the_uptime(uptime):
+    config = _old_boot(CounterConfig.load(), drift=20)
+    config.clock_boot_id = "windows:41"
+    config.save()
+    # Even a worker that starts late, with an uptime above every saved reading.
+    with (
+        mock.patch("tn25.counter.models.boot_id", return_value="windows:42"),
+        mock.patch("tn25.counter.models.time.monotonic", return_value=uptime),
+    ):
+        assert config.current_drift() == 20
+        assert config.clock_state == "ok"
+        assert config.note_uptime() is True
+        assert abs(config.current_drift() - 20) <= 1
+    config.refresh_from_db()
+    assert config.clock_boot_id == "windows:42"
+
+
+def test_the_same_boot_id_still_catches_a_clock_change():
+    with mock.patch("tn25.counter.models.boot_id", return_value="windows:42"):
+        config = CounterConfig.load()
+        config.record_drift(timezone.now())
+        assert config.clock_boot_id == "windows:42"
+        later = timezone.now() + timedelta(hours=2)
+        with mock.patch("tn25.counter.models.timezone.now", return_value=later):
+            assert config.note_uptime() is False
+            assert config.clock_state == "block"
+
+
+def test_boot_id_reads_the_system_id(tmp_path):
+    from tn25.counter import boot
+
+    boot.boot_id.cache_clear()
+    try:
+        id_file = tmp_path / "boot_id"
+        id_file.write_text("abc\n")
+        with mock.patch.object(boot, "LINUX_FILE", id_file):
+            assert boot.boot_id() == "linux:abc"
+        boot.boot_id.cache_clear()
+        with mock.patch.object(boot, "LINUX_FILE", tmp_path / "missing"):
+            assert boot.boot_id() == ""
+    finally:
+        boot.boot_id.cache_clear()
 
 
 def test_the_worker_notes_uptime_once_a_minute():
