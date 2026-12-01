@@ -1,0 +1,79 @@
+{% extends "counter/base.html" %}{% load i18n tn25 %}
+{% block title %}{% translate "Bill" %} · {{ desk.business.name }}{% endblock %}
+{% block counter_class %} pos{% endblock %}
+{% block status_strip %}{% endblock %}
+{% block counter_body %}
+{% include "counter/_cashier_bar.html" with active="bill" %}
+<div class="pos-body">
+  <div class="catalog">
+    <form class="search" hx-post="{% url 'counter-code' %}" hx-target="#order" hx-swap="outerHTML" hx-on::after-request="this.reset(); this.code.focus()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
+      <label for="code" class="sr-only">{% translate "Item code or name (12, 12*3)" %}</label>
+      <input type="text" id="code" name="code" autocomplete="off" autofocus placeholder="{% translate 'Item code or name (12, 12*3)' %}">
+      <kbd>Enter</kbd>
+    </form>
+    {% include "counter/_menu.html" %}
+  </div>
+  {% include "counter/_order.html" %}
+</div>
+<footer class="keys">
+  <span><kbd>F2</kbd> {% translate "General" %}</span><span><kbd>F3</kbd> {% translate "Parcel" %}</span>
+  <span><kbd>F8</kbd> {% translate "Cash received" %}</span><span><kbd>F9</kbd> {% translate "Clear order" %}</span>
+  <span><kbd>Esc</kbd> {% translate "Back to the code box" %}</span>
+</footer>
+{% if printed %}
+<div class="done" id="printed" role="status">
+  <div class="done-card">
+    <div class="tick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <p class="muted">{% blocktranslate with number=printed.number total=printed.total|inr %}Bill {{ number }} saved: {{ total }}.{% endblocktranslate %}</p>
+    {% if change %}<p class="change-label">{% translate "Give change" %}</p><p class="change">{{ change|inr }}</p>
+    {% else %}<p class="change">{{ printed.total|inr }}</p>{% endif %}
+    <div class="done-actions">
+      <button type="button" class="ghost" onclick="tn25Print()">{% translate "Print again" %}</button>
+      <button type="button" class="primary" onclick="tn25Next()" id="next-bill">{% translate "Next bill" %} <kbd>Enter</kbd></button>
+    </div>
+  </div>
+</div>
+<iframe id="print-frame" class="print-frame" title="{% translate 'Bill to print' %}" src="{% url 'counter-bill-print' printed.pk %}?auto=1{% if reprint %}&amp;reprint=1{% endif %}" data-reprint="{% url 'counter-bill-print' printed.pk %}?auto=1&amp;reprint=1"></iframe>
+{% endif %}
+<script>
+  function tn25Print() {
+    // Reload the bill with reprint=1: it prints itself again and the reprint is recorded.
+    var frame = document.getElementById("print-frame");
+    if (frame) { frame.src = frame.dataset.reprint; }
+  }
+  function tn25Next() {
+    var done = document.getElementById("printed");
+    if (done) { done.remove(); }
+    history.replaceState(null, "", "{% url 'counter-billing' %}");
+    document.getElementById("code").focus();
+  }
+  // Keep the code box focused so the cashier can always type a code, unless they are
+  // typing somewhere else (cash received, a kitchen note).
+  function tn25Focus() {
+    var active = document.activeElement;
+    var typing = active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
+    if (!typing || !document.body.contains(active)) { document.getElementById("code").focus(); }
+  }
+  // Only after the order panel changes: a status refresh must not pull focus away from a
+  // menu button or link the cashier moved to on purpose.
+  document.body.addEventListener("htmx:afterSettle", function (event) {
+    if (event.detail.elt && event.detail.elt.id === "order") { tn25Focus(); }
+  });
+  document.addEventListener("keydown", function (event) {
+    if (document.getElementById("printed")) {
+      var own = document.activeElement && document.activeElement.closest("button, a");
+      if (event.key === "Escape" || (event.key === "Enter" && !own)) {
+        event.preventDefault(); tn25Next(); return;
+      }
+      if (event.key === "Enter") { return; }  // the focused button (Print again) handles it
+    }
+    if (event.key === "Escape") { document.getElementById("code").focus(); return; }
+    var target = document.querySelector('[data-key="' + event.key + '"]');
+    if (!target) { return; }
+    event.preventDefault();
+    if (target.tagName === "INPUT") { target.focus(); }
+    else { target.click(); }
+  });
+</script>
+{% endblock %}

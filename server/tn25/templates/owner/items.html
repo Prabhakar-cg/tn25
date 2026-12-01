@@ -13,8 +13,8 @@
     {% for item in category.items.all %}
     <tr class="{% if item.hidden %}hidden-row{% endif %}">
       <td>{{ item.code }}</td>
-      <td><a href="{% url 'owner-item' item.pk %}">{{ item.name }}</a>{% if item.hidden %} ({% translate "hidden" %}){% endif %}
-        {% for variant in item.variants.all %}<br><span class="muted">· {{ variant.name }}{% if variant.code %} [{{ variant.code }}]{% endif %} {{ variant.price|inr }}{% if variant.hidden %} ({% translate "hidden" %}){% endif %}</span>{% endfor %}</td>
+      <td><a href="{% url 'owner-item' item.pk %}">{{ item.name }}</a>{% if item.hidden %} ({% translate "hidden" %}){% endif %}{% if item.sold_out %} <strong class="sold-out">{% translate "sold out" %}</strong>{% endif %}
+        {% for variant in item.variants.all %}<br><span class="muted">· {{ variant.name }}{% if variant.code %} [{{ variant.code }}]{% endif %} {{ variant.price|inr }}{% if variant.hidden %} ({% translate "hidden" %}){% endif %}{% if variant.sold_out %} <strong class="sold-out">{% translate "sold out" %}</strong>{% endif %}</span>{% endfor %}</td>
       <td class="num">{% if not item.variants.all %}{{ item.price|inr }}{% endif %}</td>
       <td class="num">{{ item.gst_rate_bp|percent }}{% if item.price_includes_gst %} {% translate "incl." %}{% endif %}</td>
       <td>{% include "owner/_hide_button.html" with kind="item" obj=item %}</td>

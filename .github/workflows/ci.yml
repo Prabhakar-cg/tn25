@@ -72,7 +72,12 @@ jobs:
       - uses: ./.github/actions/setup-uv
       - name: Tests on PostgreSQL with coverage
         working-directory: server
-        run: uv run pytest --cov --cov-report=term --cov-report=xml:coverage.xml
+        # The speed test runs in the next step: timings taken under the coverage tracer
+        # measure the tracer, not the counter.
+        run: uv run pytest --cov --cov-report=term --cov-report=xml:coverage.xml --ignore=tests/perf
+      - name: Billing speed on PostgreSQL (no coverage)
+        working-directory: server
+        run: uv run pytest -q tests/perf
       - name: Health check against real PostgreSQL and Redis
         working-directory: server
         run: |

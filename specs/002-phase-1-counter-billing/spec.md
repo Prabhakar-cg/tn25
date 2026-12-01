@@ -52,6 +52,12 @@ today's sales.
   off by default. The token restarts at 1 each business day and is separate from the GST
   bill number.
 
+### Session 2026-12-01
+
+- Q: Can a small hotel with one Windows PC and no Pi or cloud use Tn25? → A: Yes, as a
+  "single-PC mode" (User Story 9): the server and the counter run on the same Windows PC,
+  and the owner pages open locally. It is built after M6 as milestone M7.
+
 ## User Scenarios & Testing *(mandatory)*
 
 Each story is a slice that can be built, tested and shown on its own, in this order.
@@ -279,7 +285,7 @@ bills, average bill, sales by hour, top 10 items, cancellations and discounts wi
 approved them, and shift cash differences.
 
 **Why this priority**: valuable, but billing must work first; the full morning insight comes
-in phase 3.
+in phase 4.
 
 **Independent Test**: issue 20 bills at the counter, then open the dashboard on a phone and
 see figures that match the counter's shift report.
@@ -292,6 +298,44 @@ see figures that match the counter's shift report.
    shows the time of the last sync so the owner knows figures may be behind.
 3. **Given** the owner, **When** they export a date range, **Then** a CSV of bills and a GST
    summary by rate (taxable value, CGST, SGST) downloads for their accountant.
+
+---
+
+### User Story 9 - Small hotel runs Tn25 on one Windows PC (Priority: P3)
+
+A small hotel has one Windows PC at the counter and no Pi, no other server and no cloud
+account. The owner installs Tn25 once in single-PC mode. The same PC then runs the counter
+and the owner pages, and the counter is paired to the local server automatically. The owner
+sets up the menu, staff and tables in the owner pages on that PC, and the cashier bills as in
+Stories 3 to 6. If the hotel later moves to a Pi, its own server or the cloud, its data moves
+with it.
+
+**Why this priority**: it opens Tn25 to the smallest hotels, which have only one PC, but
+the normal Pi or cloud setup must work first.
+
+**Independent Test**: on a Windows PC with the network unplugged, install in single-PC mode,
+set up a business with 10 items and 1 cashier, issue 20 bills, close the shift and see the
+day on the owner pages. Restart the PC and check that nothing is lost.
+
+**Acceptance Scenarios**:
+
+1. **Given** a fresh Windows PC with no network, **When** the owner installs in single-PC
+   mode, **Then** the counter and the owner pages both work, and no pairing code is asked
+   for.
+2. **Given** single-PC mode, **When** the owner opens the owner pages in a browser on that
+   PC, **Then** they sign in with their email and password and see the same pages as on the
+   Pi.
+3. **Given** single-PC mode, **When** the owner changes a price, **Then** the counter uses
+   the new price within a minute, with no network.
+4. **Given** single-PC mode, **When** the nightly backup runs, **Then** one backup holds
+   both the counter's and the owner pages' data, and the owner can choose a USB drive or
+   another folder (such as OneDrive) for a second copy.
+5. **Given** a single-PC hotel, **When** it moves to a Pi, its own server or the cloud,
+   **Then** its menu, staff, tables, bills and audit history move across, and bill numbers
+   continue without gaps or repeats.
+6. **Given** single-PC mode, **When** another device on the hotel's network tries to open
+   the owner pages, **Then** it is refused unless the owner has turned on access from the
+   local network.
 
 ### Edge Cases
 
@@ -433,12 +477,31 @@ see figures that match the counter's shift report.
 **Cross-cutting**
 
 - **FR-038**: Every business table on the server MUST carry the business ID and be protected
-  by PostgreSQL row-level security.
+  by PostgreSQL row-level security. The one exception is single-PC mode (FR-042), which holds
+  exactly one business: there, isolation MUST come from that single business, the owner pages
+  answering only on the same PC unless the owner allows the local network (FR-044), and the
+  data folder being readable only by the counter service and administrators.
 - **FR-039**: All user-facing text MUST come from translation files (English only in
   phase 1).
 - **FR-040**: Amounts MUST display with Indian digit grouping (₹1,00,000.00) and times in
   Asia/Kolkata.
 - **FR-041**: The counter MUST back up its SQLite database nightly, keeping the last 7.
+
+**Single-PC mode (User Story 9, milestone M7)**
+
+- **FR-042**: The Windows installer MUST offer a single-PC mode that runs the server role and
+  the counter on the same PC, without PostgreSQL, Redis, Caddy or Docker. It holds one
+  business only and refuses a second, which is why FR-038's row-level security is not needed
+  there.
+- **FR-043**: In single-PC mode the counter MUST be paired to the local server during
+  install, with no pairing code, and sync over the PC itself, with no network needed.
+- **FR-044**: In single-PC mode the owner pages MUST be reachable only from the same PC by
+  default. Access from the local network is an owner setting, off by default.
+- **FR-045**: Single-PC mode MUST keep the same rules as the normal setup: immutable bills,
+  paise money, owner login, audit, nightly backups (with an optional second folder), and
+  bills saved before printing.
+- **FR-046**: A single-PC hotel MUST be able to export its data and import it into a Pi, its
+  own server or the cloud, keeping bill numbers and audit history.
 
 ### Key Entities
 
@@ -485,14 +548,16 @@ see figures that match the counter's shift report.
 ## Assumptions
 
 - One outlet and one counter per business in phase 1; the model allows more.
+- Single-PC mode (Story 9) is for one counter only. A hotel that needs a second counter or
+  waiter phones moves to a Pi, its own server or the cloud.
 - The counter reaches the server over the hotel's internet or LAN; for the MVP the Pi and the
   laptop sit on Prabha's home network.
 - Menu, taxes, tables and staff are edited only on the dashboard, so editing needs the server
   to be reachable; only the sold-out switch changes at the counter (decided 2026-11-29).
 - Phase 1 bills are B2C. A customer's GSTIN on the bill (B2B) is not collected in phase 1.
 - No customer personal data (name, phone) is collected in phase 1.
-- Bills print in English; Tamil bills come in phase 5.
-- Kitchen screens and waiter phones are phase 5; the setting exists with "printer" or "none".
+- Bills print in English; Tamil bills come in phase 6.
+- Kitchen screens and waiter phones are phase 6; the setting exists with "printer" or "none".
 - UPI, card, split bills and credit (khata) are phase 2.
 
 ## Open questions for the owner

@@ -17,10 +17,10 @@ multi-outlet chain.
 | Market | Tamil Nadu, India, with GST billing |
 | First segment | Hotels and restaurants; retail later as a simpler case |
 | Internet | Offline first; data syncs when online |
-| Counter devices | Windows PC in phases 1–5 (local service + full-screen browser); native Windows and Android apps in phase 6 |
+| Counter devices | Windows PC in phases 1–6 (local service + full-screen browser); native Windows and Android apps in phase 7 |
 | Delivery | Multi-tenant cloud service in an Indian region, or the owner's own server. MVP runs on a Raspberry Pi |
 | Seating and bill types | Table (dine-in), general pool (no table, e.g. outside seating for tea), parcel |
-| Order taking | Cashier only in phase 1; waiter phones (browser over hotel Wi-Fi) in phase 5 |
+| Order taking | Cashier only in phase 1; waiter phones (browser over hotel Wi-Fi) in phase 6 |
 | Kitchen tickets | Per hotel: kitchen printer, kitchen screen (later) or none |
 | Payments | Phase 1 cash only; phase 2 adds UPI, card, split bills and credit (khata) |
 | GST | Editable: rate per item, inclusive/exclusive, CGST/SGST or IGST, composition scheme, GSTIN on bill |
@@ -29,10 +29,10 @@ multi-outlet chain.
 | Roles in phase 1 | Owner and cashier. Cancel, discount and old-bill reprint need the owner's PIN |
 | Sold out | Per-item sold-out switch in phase 1 |
 | Shifts | Several shifts per day; opening cash, note-wise count, expected vs counted with reason, printed shift report, bills locked after close |
-| Printers | Generic: ESC/POS direct (USB, network; 58/80 mm; cutter, drawer, logo) or any Windows-driver printer. Bluetooth in phase 6 |
-| Owner login | Email and password (django-allauth). MFA parked until phase 5 |
+| Printers | Generic: ESC/POS direct (USB, network; 58/80 mm; cutter, drawer, logo) or any Windows-driver printer. Bluetooth in phase 7 |
+| Owner login | Email and password (django-allauth). MFA parked until phase 6 |
 
-## Analytics: the morning insight (phase 3)
+## Analytics: the morning insight (phase 4)
 
 Shown on the owner's web dashboard each morning; no WhatsApp or email in early phases.
 

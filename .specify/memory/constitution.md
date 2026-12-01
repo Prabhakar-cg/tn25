@@ -1,6 +1,6 @@
 <!--
 Sync Impact Report
-- Version change: template → 1.0.0 (initial ratification)
+- Version change: 1.0.0 → 1.0.1 (PATCH: native apps renumbered to phase 7 after the managed cloud phase was added)
 - Principles added: I–XI (all new)
 - Sections added: Technology Constraints, Development Workflow and Quality Gates, Governance
 - Templates reviewed: plan-template.md (Constitution Check reads gates from this file) ✅,
@@ -141,7 +141,7 @@ user-facing strings outside translation files).
 - **API**: Django REST Framework with an OpenAPI description.
 - **Screens**: Django templates with HTMX; Apache ECharts for charts.
 - **Background work**: Celery with Redis.
-- **Native apps** (Flutter for Windows and Android) are phase 6 only.
+- **Native apps** (Flutter for Windows and Android) are phase 7 only.
 - **MVP hosting**: native install on a Raspberry Pi (no Docker); Docker Compose arrives
   with cloud or hosted deployment.
 - **Tooling**: uv, ruff, mypy, pytest. New runtime dependencies need a stated reason in
@@ -167,4 +167,4 @@ user-facing strings outside translation files).
 - Reviewers (human and CodeRabbit) check compliance on every pull request. Runtime
   development guidance lives in `CLAUDE.md` and `docs/`.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-11-28
+**Version**: 1.0.1 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-12-01

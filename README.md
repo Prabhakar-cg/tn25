@@ -7,7 +7,7 @@ morning the owner gets an insight into yesterday's sales and what to buy next.
 - **Rules:** [constitution](.specify/memory/constitution.md)
 - **Product decisions:** [docs/product.md](docs/product.md)
 - **Architecture:** [docs/architecture.md](docs/architecture.md)
-- **Roadmap (phases 0–6):** [docs/roadmap.md](docs/roadmap.md)
+- **Roadmap (phases 0–7):** [docs/roadmap.md](docs/roadmap.md)
 - **Specs:** [specs/](specs/) (managed with [GitHub Spec Kit](https://github.com/github/spec-kit))
 
 ## Quick start for development

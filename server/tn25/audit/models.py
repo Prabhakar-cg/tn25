@@ -7,10 +7,10 @@ from typing import Any
 from django.conf import settings
 from django.db import models
 
-from tn25.core.models import BusinessOwned
+from tn25.core.models import BusinessOwned, Pushed
 
 
-class AuditEvent(BusinessOwned):
+class AuditEvent(Pushed, BusinessOwned):
     """Who did what, when, from which device, and why. Never changed or deleted.
 
     PostgreSQL also refuses UPDATE and DELETE on this table with a trigger (see

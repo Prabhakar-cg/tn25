@@ -7,7 +7,7 @@ Every view works on the logged-in owner's business only. Row-level security (set
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import time
+from datetime import date, time, timedelta
 from functools import wraps
 from typing import Any
 
@@ -22,8 +22,10 @@ from django.utils.translation import gettext as _
 from django.views.decorators.http import require_POST
 
 from tn25.audit import log as audit
+from tn25.billing.models import Bill, BillLine, sold_out_keys
 from tn25.business.models import Business, Counter, Outlet, Staff
 from tn25.core import rls
+from tn25.core.businessday import business_day
 from tn25.dashboard import forms
 from tn25.menu.models import Category, MenuItem
 from tn25.seating.models import Area, Table
@@ -48,6 +50,11 @@ def owner_view(view: Callable[..., HttpResponse]) -> View:
         return view(request, business, *args, **kwargs)
 
     return wrapper
+
+
+def lock_business(business: Business) -> None:
+    """Hold the business row until the transaction ends (PostgreSQL; SQLite writes in turn)."""
+    Business.objects.select_for_update().filter(pk=business.pk).exists()
 
 
 def _snapshot(obj: models.Model, fields: list[str]) -> dict[str, Any]:
@@ -104,7 +111,51 @@ def home(request: HttpRequest, business: Business) -> HttpResponse:
         "cashiers": Staff.objects.filter(business=business, hidden=False, role="cashier").count(),
         "counters": Counter.objects.filter(business=business, hidden=False).count(),
     }
-    return render(request, "owner/home.html", {"business": business, "counts": counts})
+    return render(
+        request,
+        "owner/home.html",
+        {"business": business, "counts": counts, "today": _today_summary(business)},
+    )
+
+
+def _today_summary(business: Business) -> dict[str, Any]:
+    """A first look at today's sales from the bills counters have sent (full dashboard: M6)."""
+    day = business_day(timezone.now(), business.day_cutoff)
+    bills = Bill.objects.filter(business=business, business_day=day)
+    totals = bills.aggregate(
+        count=models.Count("id"),
+        sales=models.Sum("total"),
+        cgst=models.Sum("cgst"),
+        sgst=models.Sum("sgst"),
+        last=models.Max("received_at"),
+    )
+    count = totals["count"] or 0
+    sales = totals["sales"] or 0
+    hours = [0] * 24
+    for made in bills.values_list("created_at", flat=True):
+        hours[timezone.localtime(made).hour] += 1
+    busiest = max(hours) or 1
+    first = next((h for h in range(24) if hours[h]), 7)
+    last = next((h for h in range(23, -1, -1) if hours[h]), 22)
+    span = range(min(first, 7), max(last, 22) + 1)
+    top = (
+        BillLine.objects.filter(bill__in=bills, is_packing=False)
+        .values("name")
+        .annotate(quantity=models.Sum("quantity"), amount=models.Sum("total"))
+        .order_by("-quantity", "name")[:5]
+    )
+    return {
+        "day": day,
+        "count": count,
+        "sales": sales,
+        "gst": (totals["cgst"] or 0) + (totals["sgst"] or 0),
+        "average": sales // count if count else 0,
+        "last_received": totals["last"],
+        "hours": [
+            {"hour": h, "bills": hours[h], "height": round(100 * hours[h] / busiest)} for h in span
+        ],
+        "top": list(top),
+    }
 
 
 BUSINESS_FIELDS = forms.BusinessForm.Meta.fields
@@ -133,7 +184,16 @@ def business_edit(request: HttpRequest, business: Business) -> HttpResponse:
 
 @owner_view
 def items(request: HttpRequest, business: Business) -> HttpResponse:
-    categories = Category.objects.filter(business=business).prefetch_related("items__variants")
+    categories = list(
+        Category.objects.filter(business=business).prefetch_related("items__variants")
+    )
+    # Sold-out switches pressed at the counter arrive with the push (T223).
+    off = sold_out_keys(business.pk, business_day(timezone.now(), business.day_cutoff))
+    for category in categories:
+        for item in category.items.all():
+            item.sold_out = (item.pk, None) in off  # type: ignore[attr-defined]
+            for variant in item.variants.all():
+                variant.sold_out = (item.pk, variant.pk) in off  # type: ignore[attr-defined]
     form = forms.CategoryForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         category = form.save(commit=False)
@@ -177,41 +237,61 @@ def item_edit(request: HttpRequest, business: Business, pk: str | None = None) -
     if not pk and not Category.objects.filter(business=business, hidden=False).exists():
         messages.warning(request, _("Add a category first."))
         return redirect("owner-items")
-    before = _snapshot(item, ITEM_AUDIT_FIELDS) if pk else {}
-    variant_prices = {v.pk: (v.price, v.packing_charge) for v in item.variants.all()} if pk else {}
+    before: dict[str, Any] = {}
+    variant_prices: dict[Any, tuple[int, int]] = {}
     data = request.POST or None
     form = forms.MenuItemForm(data, instance=item, business=business)
     formset = forms.VariantFormSet(
         data, instance=item, form_kwargs={"business": business}, prefix="variants"
     )
-    if (
-        request.method == "POST"
-        and form.is_valid()
-        and formset.is_valid()
-        and forms.check_codes_in_one_submission(form, formset)
-    ):
+    saved = False
+    if request.method == "POST":
         with transaction.atomic():
-            item = form.save()
-            for variant in formset.save(commit=False):
-                variant.business = business
-                variant.item = item
-                variant.save()
-                old_price = variant_prices.get(variant.pk)
-                if old_price and old_price != (variant.price, variant.packing_charge):
-                    audit.record(
-                        business.id,
-                        "price.changed",
-                        variant,
-                        user=request.user,
-                        before={"price": old_price[0], "packing_charge": old_price[1]},
-                        after={"price": variant.price, "packing_charge": variant.packing_charge},
-                    )
+            # T201: one code check and save at a time per business, so two owners saving at
+            # once cannot both take the same item code.
+            lock_business(business)
             if pk:
-                old, new = audit.changes(before, _snapshot(item, ITEM_AUDIT_FIELDS))
-                if new:
-                    audit.record(
-                        business.id, "item.changed", item, user=request.user, before=old, after=new
-                    )
+                # Read the "before" values under the lock, so the audit shows what this save
+                # actually replaced even if another owner saved a moment earlier.
+                item.refresh_from_db()
+                before = _snapshot(item, ITEM_AUDIT_FIELDS)
+                variant_prices = {v.pk: (v.price, v.packing_charge) for v in item.variants.all()}
+            if (
+                form.is_valid()
+                and formset.is_valid()
+                and forms.check_codes_in_one_submission(form, formset)
+            ):
+                item = form.save()
+                for variant in formset.save(commit=False):
+                    variant.business = business
+                    variant.item = item
+                    variant.save()
+                    old_price = variant_prices.get(variant.pk)
+                    if old_price and old_price != (variant.price, variant.packing_charge):
+                        audit.record(
+                            business.id,
+                            "price.changed",
+                            variant,
+                            user=request.user,
+                            before={"price": old_price[0], "packing_charge": old_price[1]},
+                            after={
+                                "price": variant.price,
+                                "packing_charge": variant.packing_charge,
+                            },
+                        )
+                if pk:
+                    old, new = audit.changes(before, _snapshot(item, ITEM_AUDIT_FIELDS))
+                    if new:
+                        audit.record(
+                            business.id,
+                            "item.changed",
+                            item,
+                            user=request.user,
+                            before=old,
+                            after=new,
+                        )
+                saved = True
+    if saved:
         messages.success(request, _("Saved %(name)s.") % {"name": item.name})
         return redirect("owner-items")
     title = _("Edit item") if pk else _("Add item")
@@ -393,3 +473,41 @@ def revoke_token(request: HttpRequest, business: Business, pk: str) -> HttpRespo
         audit.record(business.id, "counter.revoked", token.counter, user=request.user)
         messages.success(request, _("The counter can no longer sync until it is paired again."))
     return redirect("owner-counters")
+
+
+@owner_view
+def bills(request: HttpRequest, business: Business) -> HttpResponse:
+    """Bills that counters have sent, one business day at a time (T234). Totals come in M6."""
+    today = business_day(timezone.now(), business.day_cutoff)
+    try:
+        day = date.fromisoformat(request.GET.get("day", "")) if request.GET.get("day") else today
+    except ValueError:
+        day = today
+    day_bills = (
+        Bill.objects.filter(business=business, business_day=day)
+        .select_related("counter", "cashier")
+        .order_by("counter__name", "sequence")
+    )
+    return render(
+        request,
+        "owner/bills.html",
+        {
+            "bills": day_bills,
+            "day": day,
+            "today": today,
+            "previous": day - timedelta(days=1),
+            "next": day + timedelta(days=1) if day < today else None,
+        },
+    )
+
+
+@owner_view
+def bill_detail(request: HttpRequest, business: Business, pk: str) -> HttpResponse:
+    bill = get_object_or_404(
+        Bill.objects.select_related("counter", "cashier", "shift"), pk=pk, business=business
+    )
+    return render(
+        request,
+        "owner/bill_detail.html",
+        {"bill": bill, "lines": bill.lines.all(), "payments": bill.payments.all()},
+    )

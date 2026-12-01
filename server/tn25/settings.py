@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     "tn25.menu",
     "tn25.seating",
     "tn25.audit",
+    "tn25.billing",
     "tn25.sync",
     "tn25.dashboard",
     "tn25.counter",
@@ -103,6 +104,8 @@ TEMPLATES = [
 # quick local runs and unit tests.
 DATA_DIR = Path(env.str("TN25_DATA_DIR", default=str(BASE_DIR / "var")))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+# Counter safety copies and nightly backups (FR-041): C:\ProgramData\Tn25\backups on Windows.
+TN25_BACKUP_DIR = Path(env.str("TN25_BACKUP_DIR", default=str(DATA_DIR / "backups")))
 if IS_COUNTER:
     DATABASES = {
         "default": {
@@ -110,8 +113,10 @@ if IS_COUNTER:
             "NAME": DATA_DIR / "counter.sqlite3",
             # Two processes share this file (web screen and sync worker): wait for each other's
             # writes instead of failing, and take the write lock at the start of a transaction.
+            # synchronous=FULL: a committed bill survives a power cut, so a printed number is
+            # never handed out again (SC-006).
             "OPTIONS": {
-                "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;",
+                "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;",
                 "timeout": 20,
                 "transaction_mode": "IMMEDIATE",
             },
@@ -164,6 +169,22 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_THROTTLE_RATES": {"pairing": "10/min"},
+    # The server sits behind Caddy, which appends the caller's address to X-Forwarded-For, so
+    # throttles count each client rather than Caddy itself (T203). Counters have no proxy.
+    "NUM_PROXIES": env.int("TN25_NUM_PROXIES", default=0 if IS_COUNTER else 1),
+}
+
+# Throttle and login-limit counts must be shared by every Gunicorn worker (T203). A file cache
+# in the data folder does that with no extra service; the counter keeps a per-process cache.
+CACHES = {
+    "default": (
+        {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}
+        if IS_COUNTER
+        else {
+            "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+            "LOCATION": str(DATA_DIR / "cache"),
+        }
+    )
 }
 SPECTACULAR_SETTINGS = {
     "TITLE": "Tn25 API",

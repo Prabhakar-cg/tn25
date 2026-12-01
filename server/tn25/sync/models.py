@@ -81,3 +81,22 @@ class DeviceToken(BusinessOwned):
     @property
     def is_active(self) -> bool:
         return self.revoked_at is None
+
+
+class ReceivedEntry(BusinessOwned):
+    """An outbox entry the server has accepted, so a resent copy is recognised (FR-012).
+
+    ``id`` is the counter's entry id. ``seq`` is the counter's outbox order, used to ignore an
+    older copy of a row that arrives after a newer one.
+    """
+
+    counter = models.ForeignKey("business.Counter", on_delete=models.PROTECT, related_name="+")
+    seq = models.BigIntegerField()
+    model = models.CharField(max_length=60)
+    object_id = models.UUIDField()
+
+    class Meta:
+        indexes = [models.Index(fields=["counter", "model", "object_id"])]
+
+    def __str__(self) -> str:
+        return f"{self.model} {self.object_id} (#{self.seq})"

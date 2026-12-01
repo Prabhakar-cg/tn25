@@ -86,7 +86,10 @@ env = [
     "D:CELERY_TASK_ALWAYS_EAGER=true",
 ]
 testpaths = ["tests"]
-markers = ["rls: runs with PostgreSQL row-level security switched on (no test bypass)"]
+markers = [
+    "rls: runs with PostgreSQL row-level security switched on (no test bypass)",
+    "slow: starts processes or seeds large data; still runs in CI",
+]
 
 [tool.coverage.run]
 branch = true

@@ -22,6 +22,7 @@ from rest_framework.views import APIView
 
 from tn25.core import rls
 from tn25.sync.models import DeviceToken, Pairing, digest, normalise_code
+from tn25.sync.push import MAX_BATCH, Batch, RetryLaterError
 from tn25.sync.records import pulled_models, to_record
 
 MAX_PAGE = 500
@@ -49,6 +50,7 @@ class DeviceAuthentication(BaseAuthentication):
     """``Authorization: Device <token>`` from a paired counter."""
 
     keyword = b"device"
+    allow_revoked = False
 
     def authenticate(self, request: Request) -> tuple[Any, DeviceToken] | None:
         parts = get_authorization_header(request).split()
@@ -62,7 +64,7 @@ class DeviceAuthentication(BaseAuthentication):
                 .filter(token_hash=digest(parts[1].decode("ascii", "replace")))
                 .first()
             )
-            if token is None or not token.is_active:
+            if token is None or not (token.is_active or self.allow_revoked):
                 raise exceptions.AuthenticationFailed(_("Unknown or revoked device."))
             DeviceToken.objects.filter(pk=token.pk).update(last_seen_at=timezone.now())
         return (None, token)
@@ -207,3 +209,38 @@ def changed_rows(business_id: Any, cursor: int, limit: int) -> list[Any]:
                 )
     rows.sort(key=lambda row: row.version)
     return rows
+
+
+class PushAuthentication(DeviceAuthentication):
+    """Also lets a revoked counter in, so bills queued before the revoke still arrive once."""
+
+    allow_revoked = True
+
+
+class PushView(APIView):
+    """Counter-made rows from the outbox, each accepted exactly once (FR-012)."""
+
+    authentication_classes = [PushAuthentication]
+    permission_classes = [IsDevice]
+
+    @extend_schema(request=dict, responses={200: dict, 400: dict})
+    def post(self, request: Request) -> Response:
+        entries = request.data.get("entries") if isinstance(request.data, dict) else None
+        if not isinstance(entries, list):
+            raise exceptions.ValidationError({"entries": _("must be a list")})
+        if len(entries) > MAX_BATCH:
+            raise exceptions.ValidationError(
+                {"entries": _("at most %(count)d at a time") % {"count": MAX_BATCH}}
+            )
+        token: DeviceToken = request.auth  # type: ignore[assignment]
+        batch = Batch(token)
+        try:
+            with rls.business_scope(token.business_id), transaction.atomic():
+                results = [batch.result(entry) for entry in entries]
+        except RetryLaterError:
+            # Nothing of this batch is kept; the counter keeps it all and tries again later.
+            return Response(
+                {"detail": _("The server is busy. The counter will send these again.")},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        return Response({"results": results, "server_time": timezone.now().isoformat()})

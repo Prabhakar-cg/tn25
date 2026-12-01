@@ -8,7 +8,7 @@ class CoreConfig(AppConfig):
     label = "core"
 
     def ready(self) -> None:
-        from tn25.core import rls
+        from tn25.core import checks, rls  # noqa: F401 - checks register themselves
 
         # Runs after every migrate (including the test database), so new business tables are
         # always covered by row-level security without a hand-written migration.

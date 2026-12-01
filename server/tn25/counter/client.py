@@ -127,3 +127,7 @@ class ServerClient:
     def pull(self, cursor: int) -> dict[str, Any]:
         url = join(self.base_url, "api/sync/pull", {"cursor": cursor})
         return _request(url, self.context, token=self.token)
+
+    def push(self, entries: list[dict[str, Any]]) -> dict[str, Any]:
+        url = join(self.base_url, "api/sync/push")
+        return _request(url, self.context, data={"entries": entries}, token=self.token)

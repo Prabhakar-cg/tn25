@@ -90,6 +90,10 @@ No violations; Complexity Tracking empty.
 7. **Trying milestones**: `deploy/update.sh <branch>` and `counter\update.ps1 -Branch <branch>`
    (back up, fetch, re-run install, health check) and a demo hotel loader.
 8. **Technical design**: as in the sections below.
+9. **Counter timings** (T205, decided 2026-11-30): pull interval, push delay, batch size,
+   back-off cap, clock limits, safety-copy interval and backup hour stay as fields on the
+   counter's settings row, with the defaults in the model. No environment variables: one place
+   to look, kept across updates, and later editable from the owner pages.
 
 ## Milestones
 
@@ -164,6 +168,9 @@ Celery handles CSV exports and dashboard aggregates. Nothing on the billing path
   lock PIN entry for 5 minutes, audited.
 - Device tokens hashed on the server and revocable from the dashboard.
 - Owner login via django-allauth, HTTPS only, rate limited.
+- Single-PC mode (FR-038, FR-044): one business on SQLite, owner pages bound to 127.0.0.1
+  unless the owner turns on local-network access, and the data folder's Windows ACL limited
+  to the service account and Administrators.
 
 ### Testing
 

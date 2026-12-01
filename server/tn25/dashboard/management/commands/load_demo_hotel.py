@@ -4,6 +4,10 @@ Off by default: it only runs when called, and only for an owner login that has n
 yet, so it can never touch a real hotel's data.
 
     python manage.py load_demo_hotel --email demo@example.com --password 'something long'
+
+Run it again with --add-missing to add dishes that a newer version of this file lists to a demo
+hotel made earlier. Only the demo hotel is changed (found by all of its demo details, not the
+name alone), and only codes it does not have yet are added.
 """
 
 from __future__ import annotations
@@ -36,6 +40,11 @@ MENU: list[tuple[str, list[tuple[str, str, int, list[tuple[str, str, int]] | Non
             ("10", "Parotta (2)", 50, None),
             ("11", "Idiyappam", 40, None),
             ("12", "Kesari", 35, None),
+            ("13", "Mini Idli Sambar", 45, None),
+            ("14", "Sambar Vada", 30, None),
+            ("15", "Set Dosa (3)", 60, None),
+            ("16", "Appam with Stew", 80, None),
+            ("17", "Adai Avial", 75, None),
         ],
     ),
     (
@@ -46,6 +55,8 @@ MENU: list[tuple[str, list[tuple[str, str, int, list[tuple[str, str, int]] | Non
             ("22", "Curd Rice", 60, None),
             ("23", "Sambar Rice", 60, None),
             ("24", "Lemon Rice", 55, None),
+            ("25", "Bisibelebath", 70, None),
+            ("26", "Puliyodharai", 55, None),
         ],
     ),
     (
@@ -66,6 +77,7 @@ MENU: list[tuple[str, list[tuple[str, str, int, list[tuple[str, str, int]] | Non
             ("43", "Mutton Sukka", 260, None),
             ("44", "Egg Curry", 90, None),
             ("45", "Kothu Parotta", 130, None),
+            ("46", "Pepper Chicken Chukka", 180, None),
         ],
     ),
     (
@@ -78,6 +90,7 @@ MENU: list[tuple[str, list[tuple[str, str, int, list[tuple[str, str, int]] | Non
             ("56", "Buttermilk", 25, None),
             ("57", "Rose Milk", 40, None),
             ("58", "Water Bottle", 20, None),
+            ("59", "Jigarthanda", 60, None),
         ],
     ),
     (
@@ -87,9 +100,20 @@ MENU: list[tuple[str, list[tuple[str, str, int, list[tuple[str, str, int]] | Non
             ("61", "Bajji", 20, None),
             ("62", "Bonda", 15, None),
             ("63", "Murukku", 10, None),
+            ("64", "Kuzhi Paniyaram", 40, None),
         ],
     ),
 ]
+DEMO_NAME = "Demo Saravana Hotel"
+# What _create stores. --add-missing changes only a business that still carries all of it, so a
+# real hotel that happens to use the demo name is never touched.
+DEMO_DETAILS = {
+    "name": DEMO_NAME,
+    "address": "12 Gandhi Road, Madurai 625001, Tamil Nadu",
+    "phone": "0452 2345678",
+    "gstin": "33AABCT1332L1ZL",
+    "fssai": "12423000000123",
+}
 AREAS = [("AC hall", ["T1", "T2", "T3", "T4"]), ("Outside", ["T5", "T6", "T7", "T8"])]
 PARCEL_CHARGE_PAISE = 500  # ₹5 box charge on meals and biryani only
 
@@ -102,17 +126,35 @@ class Command(BaseCommand):
         parser.add_argument("--password", help="Needed only when the login does not exist yet")
         parser.add_argument("--owner-pin", default="1234")
         parser.add_argument("--cashier-pin", default="1111")
+        parser.add_argument(
+            "--add-missing",
+            action="store_true",
+            help="Add menu items this file lists to an existing demo hotel, by code",
+        )
 
     def handle(self, *args: Any, **options: Any) -> None:
         user_model = get_user_model()
         email = options["email"].strip().lower()
         user = user_model.objects.filter(email__iexact=email).first()
+        if options["add_missing"] and user is None:
+            raise CommandError("--add-missing needs the demo hotel's existing login.")
         if user is None:
             if not options["password"]:
                 raise CommandError("This login does not exist yet; pass --password to create it.")
             user = user_model.objects.create_user(
                 username=email, email=email, password=options["password"]
             )
+        if options["add_missing"]:
+            with rls.bypass(), transaction.atomic():
+                demo = Business.objects.filter(owner=user, **DEMO_DETAILS).first()
+                if demo is None:
+                    raise CommandError(
+                        f"This login has no demo hotel made by this command ({DEMO_NAME!r} with "
+                        "its demo address, phone, GSTIN and FSSAI)."
+                    )
+                added = _add_menu(demo, only_missing=True)
+            self.stdout.write(self.style.SUCCESS(f"Added {added} menu items to {demo.name}."))
+            return
         with rls.bypass(), transaction.atomic():
             if Business.objects.filter(owner=user).exists():
                 raise CommandError(
@@ -127,14 +169,7 @@ class Command(BaseCommand):
         )
 
     def _create(self, user: Any, options: dict[str, Any]) -> Business:
-        business = Business.objects.create(
-            owner=user,
-            name="Demo Saravana Hotel",
-            address="12 Gandhi Road, Madurai 625001, Tamil Nadu",
-            phone="0452 2345678",
-            gstin="33AABCT1332L1ZL",
-            fssai="12423000000123",
-        )
+        business = Business.objects.create(owner=user, **DEMO_DETAILS)
         outlet = Outlet.objects.create(business=business, name="Main")
         Counter.objects.create(business=business, outlet=outlet, name="Counter 1", series="A")
         for name, role, pin in (
@@ -145,33 +180,51 @@ class Command(BaseCommand):
             person = Staff(business=business, name=name, role=role)
             person.set_pin(pin)
             person.save()
-        for c_pos, (category_name, items) in enumerate(MENU):
-            category = Category.objects.create(
-                business=business, name=category_name, position=c_pos
-            )
-            packing = PARCEL_CHARGE_PAISE if category_name in ("Meals", "Biryani") else 0
-            for i_pos, (code, name, rupees, variants) in enumerate(items):
-                item = MenuItem.objects.create(
-                    business=business,
-                    category=category,
-                    name=name,
-                    code=code,
-                    price=rupees * 100,
-                    packing_charge=packing,
-                    position=i_pos,
-                )
-                for v_pos, (v_name, v_code, v_rupees) in enumerate(variants or []):
-                    Variant.objects.create(
-                        business=business,
-                        item=item,
-                        name=v_name,
-                        code=v_code,
-                        price=v_rupees * 100,
-                        packing_charge=packing,
-                        position=v_pos,
-                    )
+        _add_menu(business, only_missing=False)
         for a_pos, (area_name, tables) in enumerate(AREAS):
             area = Area.objects.create(business=business, name=area_name, position=a_pos)
             for t_pos, table_name in enumerate(tables):
                 Table.objects.create(business=business, area=area, name=table_name, position=t_pos)
         return business
+
+
+def _add_menu(business: Business, *, only_missing: bool) -> int:
+    """Create the MENU items; with only_missing, skip any whose code the business already uses."""
+    used: set[str] = set()
+    if only_missing:
+        used = set(MenuItem.objects.filter(business=business).values_list("code", flat=True))
+        used |= set(Variant.objects.filter(business=business).values_list("code", flat=True))
+        used.discard("")
+    added = 0
+    for c_pos, (category_name, items) in enumerate(MENU):
+        category = Category.objects.filter(business=business, name=category_name).first()
+        if category is None:
+            category = Category.objects.create(
+                business=business, name=category_name, position=c_pos
+            )
+        packing = PARCEL_CHARGE_PAISE if category_name in ("Meals", "Biryani") else 0
+        for i_pos, (code, name, rupees, variants) in enumerate(items):
+            codes = {code} if code else {v_code for _, v_code, _ in variants or []}
+            if codes & used:
+                continue
+            item = MenuItem.objects.create(
+                business=business,
+                category=category,
+                name=name,
+                code=code,
+                price=rupees * 100,
+                packing_charge=packing,
+                position=i_pos,
+            )
+            added += 1
+            for v_pos, (v_name, v_code, v_rupees) in enumerate(variants or []):
+                Variant.objects.create(
+                    business=business,
+                    item=item,
+                    name=v_name,
+                    code=v_code,
+                    price=v_rupees * 100,
+                    packing_charge=packing,
+                    position=v_pos,
+                )
+    return added

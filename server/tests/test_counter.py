@@ -223,12 +223,12 @@ def test_worker_tick_pulls_when_due_and_survives_errors():
     paired_config(uuid.uuid4())
     with counter_mode, mock.patch.object(counter_worker, "pull") as fake_pull:
         fake_pull.side_effect = SyncError("down")
-        assert counter_worker.tick() is True
+        assert counter_worker.tick()["pull"] is True
         fake_pull.reset_mock(side_effect=True)
         config = CounterConfig.load()
         config.last_attempt_at = timezone.now()
         config.save()
-        assert counter_worker.tick() is False
+        assert counter_worker.tick()["pull"] is False
         fake_pull.assert_not_called()
 
 
@@ -406,15 +406,13 @@ def test_unfinished_first_pull_is_retried(client):
     assert "timed out" in response.content.decode()
 
 
-def test_home_shows_pulled_menu(client, server_token, menu):
+def test_home_sends_a_paired_counter_to_billing(client, server_token, menu):
     with counter_mode:
         config = paired_config(menu.pk, Counter.objects.get().pk)
         counter_sync.pull(config, FakeServer(client, server_token, limit=100))
         response = client.get("/counter/")
-    body = response.content.decode()
-    assert response.status_code == 200
-    assert "Dosa · Ghee" in body
-    assert "Idli" in body
+    assert response.status_code == 302
+    assert response["Location"] == "/counter/bill/"
 
 
 def test_status_and_sync_now(client):

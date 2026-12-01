@@ -62,3 +62,9 @@ def _fresh_cache():
     cache.clear()
     yield
     cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def _backup_dir(settings, tmp_path):
+    """Counter backups go to a temporary folder, never into the source tree."""
+    settings.TN25_BACKUP_DIR = tmp_path / "backups"
