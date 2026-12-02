@@ -1,0 +1,90 @@
+{% extends "counter/base.html" %}{% load i18n tn25 %}
+{% block title %}{% if bill %}{{ bill.number }}{% else %}{% translate "Find a bill" %}{% endif %}{% endblock %}
+{% block counter_class %} pos{% endblock %}
+{% block status_strip %}{% endblock %}
+{% block counter_body %}
+{% include "counter/_cashier_bar.html" with active="recent" %}
+<main class="page">
+  <div class="page-head split">
+    <h1>{% if bill %}{% blocktranslate with number=bill.number %}Bill {{ number }}{% endblocktranslate %}{% else %}{% translate "Find a bill" %}{% endif %}</h1>
+    <form method="get" action="{% url 'counter-find' %}" class="find-form">
+      <label for="find-number" class="sr-only">{% translate "Bill number" %}</label>
+      <input type="text" id="find-number" name="number" autocomplete="off" {% if not bill %}autofocus{% endif %} value="{{ missing|default:'' }}" placeholder="{% translate 'Bill number or last digits' %}">
+      <button class="ghost small">{% translate "Find" %}</button>
+    </form>
+  </div>
+  {% if missing %}<p class="alert bad" role="alert">{% blocktranslate with text=missing %}No bill {{ text }} on this counter.{% endblocktranslate %}</p>{% endif %}
+  {% if error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
+  {% if request.GET.cancelled %}<p class="alert good" role="status">{% if request.GET.reopened %}{% blocktranslate with table=bill.table_name %}Bill cancelled. {{ table }} is back to ordering: add items and print a new bill.{% endblocktranslate %}{% else %}{% translate "Bill cancelled. A CANCELLED copy is printing." %}{% endif %}</p>{% endif %}
+  {% if credit_printing %}<p class="alert good" role="status">{% blocktranslate with number=credit_printing.number total=credit_printing.total|inr %}Credit note {{ number }} issued. Give back {{ total }} in cash.{% endblocktranslate %}</p>{% endif %}
+  {% if bill %}
+  <div class="bill-grid">
+    <section class="card flush">
+      <h2 class="card-title">{{ bill.get_bill_type_display }}{% if bill.table_name %} · {{ bill.table_name }}{% endif %} · {{ bill.created_at|date:"d M Y, H:i" }} · {{ bill.cashier.name }}
+        {% if cancel %}<span class="tag bad">{% translate "Cancelled" %}</span>{% elif paid %}<span class="tag good">{% translate "Paid" %}</span>{% else %}<span class="tag warn">{% translate "Waiting for cash" %}</span>{% endif %}</h2>
+      <table class="data">
+        <thead><tr><th>{% translate "Item" %}</th><th class="num">{% translate "Qty" %}</th><th class="num">{% translate "Amount" %}</th>{% if credit_notes %}<th class="num">{% translate "Refunded" %}</th>{% endif %}</tr></thead>
+        <tbody>
+        {% for row in lines %}
+        <tr><td>{{ row.line.name }}{% if row.line.note %} <span class="muted">· {{ row.line.note }}</span>{% endif %}</td><td class="num">{{ row.line.quantity }} &times; {{ row.line.unit_price|inr }}</td><td class="num">{{ row.value|inr }}</td>{% if credit_notes %}<td class="num">{{ row.credited }}</td>{% endif %}</tr>
+        {% endfor %}
+        </tbody>
+        <tfoot>
+          {% if bill.discount %}<tr><td colspan="2">{% translate "Discount" %}</td><td class="num">−{{ bill.discount|inr }}</td></tr>{% endif %}
+          {% if bill.cgst or bill.sgst %}<tr><td colspan="2">{% blocktranslate with taxable=bill.taxable|inr %}GST (CGST + SGST) on {{ taxable }}{% endblocktranslate %}</td><td class="num">{{ bill.cgst|add:bill.sgst|inr }}</td></tr>{% endif %}
+          <tr><td colspan="2"><strong>{% translate "Total" %}</strong></td><td class="num strong">{{ bill.total|inr }}</td></tr>
+        </tfoot>
+      </table>
+      {% if cancel %}<p class="pad muted">{% blocktranslate with who=cancel.approved_by.name when=cancel.created_at|date:"d M, H:i" reason=cancel.reason %}Cancelled by {{ who }} at {{ when }}: {{ reason }}{% endblocktranslate %}{% if cancel.refund %} · {% blocktranslate with refund=cancel.refund|inr %}{{ refund }} given back{% endblocktranslate %}{% endif %}</p>{% endif %}
+      {% for note in credit_notes %}<p class="pad muted">{% blocktranslate with number=note.number total=note.total|inr reason=note.reason %}Credit note {{ number }}: {{ total }} refunded ({{ reason }}){% endblocktranslate %} <a class="link-btn" href="{% url 'counter-bill' bill.pk %}?credit={{ note.pk }}">{% translate "Print again" %}</a></p>{% endfor %}
+    </section>
+    <aside class="bill-actions">
+      {% if this_shift %}
+      <a class="ghost button block" href="{% url 'counter-bill' bill.pk %}?print={{ bill.pk }}">{% translate "Print again (DUPLICATE)" %}</a>
+      {% else %}
+      <details class="card action-card">
+        <summary>{% translate "Print again" %}</summary>
+        <form method="post" action="{% url 'counter-reprint' bill.pk %}" class="stack">{% csrf_token %}
+          <p class="muted">{% translate "This bill is from an earlier shift. The owner approves with their PIN." %}</p>
+          <label>{% translate "Reason" %} <input type="text" name="reason" maxlength="200" required></label>
+          <label>{% translate "Owner PIN" %} <input type="password" name="pin" inputmode="numeric" autocomplete="off" maxlength="6" required></label>
+          <button class="ghost">{% translate "Print again" %}</button>
+        </form>
+      </details>
+      {% endif %}
+      {% if can_cancel and desk.shift %}
+      <details class="card action-card danger" {% if error and request.method == "POST" and "cancel" in request.path %}open{% endif %}>
+        <summary>{% translate "Cancel bill" %}</summary>
+        <form method="post" action="{% url 'counter-cancel' bill.pk %}" class="stack">{% csrf_token %}
+          <p class="muted">{% if paid %}{% blocktranslate with total=bill.total|inr %}The number is kept and the bill prints CANCELLED. Give back {{ total }} from the drawer.{% endblocktranslate %}{% else %}{% translate "The number is kept and the bill prints CANCELLED. The table goes back to ordering, so you can add items and print a new bill." %}{% endif %}</p>
+          <label>{% translate "Reason" %} <input type="text" name="reason" maxlength="200" required></label>
+          <label>{% translate "Owner PIN" %} <input type="password" name="pin" inputmode="numeric" autocomplete="off" maxlength="6" required></label>
+          <button class="danger-btn">{% translate "Cancel bill" %}</button>
+        </form>
+      </details>
+      {% elif not cancel %}
+      <p class="muted small-print">{% translate "Its shift is closed, so it can no longer be cancelled. Refund it with a credit note." %}</p>
+      {% endif %}
+      {% if can_credit and desk.shift %}
+      <details class="card action-card" {% if error and "credit" in request.path %}open{% endif %}>
+        <summary>{% translate "Credit note (refund)" %}</summary>
+        <form method="post" action="{% url 'counter-credit' bill.pk %}" class="stack">{% csrf_token %}
+          <p class="muted">{% translate "Type how many of each item to refund. The refund is paid from this shift's drawer." %}</p>
+          {% for row in lines %}{% if row.left %}
+          <label class="qty-row"><span>{{ row.line.name }}</span><input type="number" name="q-{{ row.line.pk }}" min="0" max="{{ row.left }}" placeholder="0" inputmode="numeric"><span class="muted">/ {{ row.left }}</span></label>
+          {% endif %}{% endfor %}
+          <label>{% translate "Reason" %} <input type="text" name="reason" maxlength="200" required></label>
+          <label>{% translate "Owner PIN" %} <input type="password" name="pin" inputmode="numeric" autocomplete="off" maxlength="6" required></label>
+          <button class="ghost">{% translate "Issue credit note" %}</button>
+        </form>
+      </details>
+      {% elif can_credit %}
+      <p class="muted small-print">{% translate "Open a shift to pay a refund from the drawer." %}</p>
+      {% endif %}
+    </aside>
+  </div>
+  {% endif %}
+</main>
+{% if printing %}<iframe class="print-frame" title="{% translate 'Bill to print' %}" src="{% url 'counter-bill-print' printing.pk %}?auto=1"></iframe>{% endif %}
+{% if credit_printing %}<iframe class="print-frame" title="{% translate 'Credit note to print' %}" src="{% url 'counter-credit-print' credit_printing.pk %}?auto=1"></iframe>{% endif %}
+{% endblock %}

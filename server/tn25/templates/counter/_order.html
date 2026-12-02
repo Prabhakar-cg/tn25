@@ -93,6 +93,11 @@
   {% if rows %}
   <div class="ticket-foot">
     <dl class="totals">
+      {% if amounts.discount %}
+      <dt>{% translate "Items" %}</dt><dd>{{ amounts.subtotal|inr }}</dd>
+      <dt class="discount-row">{% translate "Discount" %} {% if order.discount_kind == "percent" %}{{ order.discount_value|percent }}{% endif %}
+        <button type="button" class="link-btn" hx-post="{% url 'counter-discount-clear' %}" hx-vals='{"order": "{{ order.pk }}"}' hx-target="#order" hx-swap="outerHTML" aria-label="{% translate 'Take the discount off' %}">×</button></dt><dd>−{{ amounts.discount|inr }}</dd>
+      {% endif %}
       {% if not desk.business.gst_scheme == "composition" %}
       <dt>{% translate "Taxable" %}</dt><dd>{{ amounts.taxable|inr }}</dd>
       <dt>{% translate "CGST" %}</dt><dd>{{ amounts.cgst|inr }}</dd>
@@ -100,6 +105,18 @@
       {% endif %}
     </dl>
     <div class="grand"><span>{% translate "Total" %}</span><strong>{{ amounts.total|inr }}</strong></div>
+    {% if not order.discount_kind %}
+    <details class="discount">
+      <summary class="link-btn">{% translate "Discount (owner PIN)" %}</summary>
+      <form hx-post="{% url 'counter-discount' %}" hx-target="#order" hx-swap="outerHTML" class="discount-form">
+        <input type="hidden" name="order" value="{{ order.pk }}">
+        <label>{% translate "Discount" %} <span class="joined"><input type="text" name="value" inputmode="decimal" autocomplete="off" required><select name="kind" aria-label="{% translate 'Percent or rupees' %}"><option value="percent">%</option><option value="flat">₹</option></select></span></label>
+        <label>{% translate "Reason" %} <input type="text" name="reason" maxlength="200" required></label>
+        <label>{% translate "Owner PIN" %} <input type="password" name="pin" inputmode="numeric" autocomplete="off" maxlength="6" required></label>
+        <button class="ghost small">{% translate "Apply" %}</button>
+      </form>
+    </details>
+    {% endif %}
     {% if table %}
     <div class="table-actions">
       <button type="button" class="ghost send-btn" {% if not unsent %}disabled{% endif %} hx-post="{% url 'counter-send' %}" hx-vals='{"order": "{{ order.pk }}"}' hx-target="#order" hx-swap="outerHTML" data-key="F7">{% translate "Send to kitchen" %}{% if unsent %} <span class="tag">{{ unsent }}</span>{% endif %} <kbd>F7</kbd></button>

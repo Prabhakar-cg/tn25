@@ -301,11 +301,87 @@ counter, not the whole business, so branches can differ later.
 
 ## M4 — Control (US5, US6)
 
-Tasks written when M3 is merged. Carried over from the PR #11 review:
+**Goal**: the owner keeps control of money at the counter. Cancelling a bill, giving a
+discount and reprinting an older bill need the owner PIN and a reason; a mistake found after
+the shift is closed is put right with a credit note. The cashier records cash taken out,
+closes the shift by counting notes, and the owner can close the day early or pause new orders.
 
-- [ ] T400 Property test for the outbox: generated sequences of sends, removals and bills on
+**Done when**: on the laptop, a bill is cancelled with the owner PIN (its number kept, a
+CANCELLED copy prints, it shows cancelled with who, when and why on the Pi); a printed table
+bill is cancelled and the table goes back to ordering so an item can be added and a new bill
+printed; a 10% discount is approved and GST is worked out on the discounted value; a bill from
+this shift reprints marked DUPLICATE without a PIN and one from an earlier shift needs it;
+₹200 is taken out for a supplier; the shift closes ₹50 short with a reason and the shift report
+prints; a credit note is issued for part of a bill from the closed shift; the day is closed
+early and the next shift starts the next business day; pause stops new orders until resumed;
+everything reaches the Pi once.
+
+**Not in M4**: refunds by any method other than cash (phase 2 brings UPI), printing on the real
+thermal printer (M5), owner-page reports beyond the bill and shift lists (M6).
+
+**Delivery**: about 45 reviewable files, so one PR into `develop` (constitution: Pull Request
+Hygiene). If it grows past 60, it is split into US5 (cancel, discount, reprint, credit notes)
+then US6 (cash out, shift close, close day, pause), each merged before the next is opened.
+
+### Data
+
+- [x] T401 [US5] Models: BillCancel (one per bill: shift, cashier, approving owner, reason, cash
+  refunded), CreditNote and CreditNoteLine (own number series `ACN/…`, original bill and lines,
+  frozen amounts, approver, reason, shift that paid the refund); Order gets a discount (percent
+  or flat, approving owner, reason); Bill and BillLine get the discount; a bill's order may
+  carry a second bill after a cancel. All new rows pushed, never changed, and guarded by the
+  database triggers like bills. Tests
+- [x] T402 [US6] Models: CashOut (amount, reason, cashier), CashCount (notes ₹500 to ₹10 and
+  coins, counted, expected, difference, reason) and DayEvent (close day, pause, resume, with
+  the approving owner). Tests
+
+### Services
+
+- [x] T410 [US5] Discounts before tax: percent or flat on the whole bill, spread over the lines
+  in proportion (largest remainder, to the paisa), GST on the discounted value, inclusive and
+  exclusive prices, packing lines included. Property tests
+- [x] T411 [US5] Cancel a bill of the open shift with the owner PIN and a reason: number kept,
+  cash paid back out of the drawer, audit. A printed unpaid table bill goes back to ordering
+  on its table (kitchen history kept) so items can be added and a new bill printed. Tests
+- [x] T412 [US5] Credit note for a bill of a closed shift, for all or some quantities of its
+  lines, never more than was billed; amounts prorated so that crediting everything gives back
+  the bill to the paisa; refund paid from the open shift. Tests
+- [x] T413 [US6] Cash out with a reason; expected cash = opening + cash paid for this shift's
+  bills − cancelled − credit note refunds − cash out. Close shift with the note count: blocked
+  while a printed bill is unpaid, reason required for a difference of ₹1 or more, bills locked
+  against cancel afterwards, tables still ordering carry over. Tests
+- [x] T414 [US6] Close day (owner PIN, no open shift, no unpaid bill): the next shift starts the
+  next business day and sold out resets; pause and resume (owner PIN) stop new orders while
+  open tables can still be billed and paid. Audit. Tests
+
+### Screens
+
+- [x] T420 [US5] Discount on the order panel (percent or ₹, reason, owner PIN); shown on the
+  panel and the printed bill; removable before the bill is issued
+- [x] T421 [US5] Bills this shift: Cancel (reason, owner PIN) prints a CANCELLED copy; reprints
+  of a bill already printed are marked DUPLICATE; Find a bill from an earlier shift by number,
+  reprint it with the owner PIN, or issue a credit note for chosen lines (prints)
+- [x] T422 [US6] Cash out page; Close shift page with the note-wise count, expected against
+  counted, the difference and its reason, unpaid bills listed; shift report prints
+- [x] T423 [US6] Close day (day report prints) and Pause/Resume, with the owner PIN; a paused
+  counter shows it on every screen
+- [x] T424 [US5][US6] Owner pages: bills show cancelled (who, when, why), discounts and credit
+  notes; a Shifts page lists each shift's expected, counted, difference and reason
+
+### Carried over from the PR #11 review
+
+- [x] T400 Property test for the outbox: generated sequences of sends, removals and bills on
   several tables always queue KitchenTicket before its OrderLines and KitchenTicketLines,
   and the server accepts every batch in order
+
+### Before the pull request
+
+- [x] T430 Trial scenario automated (`tests/test_control.py`, ending with everything pushed
+  to the server); T400 in `tests/test_outbox_order.py`; speed test covers discount and cancel
+  with the owner PIN, finding a bill and the shift pages with 100,000 bills (slowest 139 ms)
+- [ ] T431 Try M4 with Prabha on the Pi and laptop (see Done when); fix what comes up
+- [ ] T432 Local checks (ruff, mypy, makemigrations --check, pytest), self-review against
+  `.coderabbit.yaml`, `pre_pr_check.py`; open the PR after Prabha's OK
 
 ## M5 — Real printers (US7)
 

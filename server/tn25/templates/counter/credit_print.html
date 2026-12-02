@@ -1,0 +1,39 @@
+{% load i18n tn25 %}<!DOCTYPE html>
+<html lang="{{ LANGUAGE_CODE|default:'en' }}">
+<head>
+<meta charset="utf-8">
+<title>{{ note.number }}</title>
+{% include "counter/_print_style.html" %}
+</head>
+<body>
+  <h1>{{ desk.business.name }}</h1>
+  <div class="center pre">{{ desk.business.address }}</div>
+  {% if desk.business.gstin %}<div class="center">{% translate "GSTIN" %}: {{ desk.business.gstin }}</div>{% endif %}
+  <hr>
+  <div class="center"><strong>{% translate "CREDIT NOTE" %}</strong></div>
+  <table>
+    <tr><td>{% translate "No" %}: {{ note.number }}</td><td class="num">{{ note.created_at|date:"d-m-Y H:i" }}</td></tr>
+    <tr><td>{% translate "Against bill" %}: {{ note.bill.number }}</td><td class="num">{{ note.bill.created_at|date:"d-m-Y" }}</td></tr>
+  </table>
+  <hr>
+  <table>
+    {% for line in lines %}
+    <tr><td>{{ line.name }}</td><td class="num">{{ line.quantity }} &times; {{ line.unit_price|inr }}</td></tr>
+    <tr><td>{% if line.gst_rate_bp %}{% translate "Taxable" %} {{ line.taxable|inr }} · {% translate "GST" %} {{ line.gst_rate_bp|percent }}{% endif %}</td><td class="num">{{ line.total|inr }}</td></tr>
+    {% endfor %}
+  </table>
+  <hr>
+  <table>
+    <tr><td>{% translate "Taxable" %}</td><td class="num">{{ note.taxable|inr }}</td></tr>
+    {% if note.cgst or note.sgst %}
+    <tr><td>{% translate "CGST" %}</td><td class="num">{{ note.cgst|inr }}</td></tr>
+    <tr><td>{% translate "SGST" %}</td><td class="num">{{ note.sgst|inr }}</td></tr>
+    {% endif %}
+    <tr class="grand"><td>{% translate "REFUND" %}</td><td class="num">{{ note.total|inr }}</td></tr>
+  </table>
+  <hr>
+  <div>{% translate "Reason" %}: {{ note.reason }}</div>
+  <div>{% translate "Approved by" %}: {{ note.approved_by.name }} · {{ note.staff.name }}</div>
+  {% include "counter/_autoprint.html" %}
+</body>
+</html>

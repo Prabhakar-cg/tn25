@@ -103,7 +103,10 @@ def issue_bill(
         business = Business.objects.get(pk=order.business_id)
         composition = business.gst_scheme == Business.GstScheme.COMPOSITION
         amounts = calc.bill_amounts(
-            [given for _, given in bill_inputs(lines)], order.bill_type, composition
+            [given for _, given in bill_inputs(lines)],
+            order.bill_type,
+            composition,
+            order.discount,
         )
         if expected_total is not None and amounts.total != expected_total:
             raise BillingError(_("The order changed. Check the new total and pay again."))
@@ -138,6 +141,7 @@ def issue_bill(
             token=token,
             business_day=shift.business_day,
             composition=composition,
+            discount=amounts.discount,
             taxable=amounts.taxable,
             cgst=amounts.cgst,
             sgst=amounts.sgst,
@@ -163,6 +167,7 @@ def issue_bill(
                 unit_price=amount.unit_price,
                 gst_rate_bp=amount.gst_rate_bp,
                 hsn_sac=amount.hsn_sac,
+                discount=amount.discount,
                 taxable=amount.taxable,
                 cgst=amount.cgst,
                 sgst=amount.sgst,

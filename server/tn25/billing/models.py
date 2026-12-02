@@ -81,6 +81,12 @@ class Order(Pushed, BusinessOwned):
         BILLED = "billed", _("Bill printed")  # issued, waiting for cash (table bills)
         PAID = "paid", _("Paid")
         DISCARDED = "discarded", _("Discarded")
+        CANCELLED = "cancelled", _("Bill cancelled")  # its paid bill was cancelled (M4)
+
+    class DiscountKind(models.TextChoices):
+        NONE = "", _("No discount")
+        PERCENT = "percent", _("Percent")
+        FLAT = "flat", _("Amount")
 
     # A table is taken while its order is still ordering or its bill waits for cash.
     TAKEN = (Status.OPEN, Status.BILLED)
@@ -92,9 +98,26 @@ class Order(Pushed, BusinessOwned):
     )
     status = models.CharField(max_length=10, choices=Status, default=Status.OPEN)
     created_by = models.ForeignKey("business.Staff", on_delete=models.PROTECT, related_name="+")
+    # A discount on the whole bill, approved with the owner PIN (US5 scenario 3). Percent is
+    # in basis points (1000 = 10%), flat in paise. It is applied before tax when the bill is
+    # issued, so it always fits the order's lines at that moment.
+    discount_kind = models.CharField(max_length=10, choices=DiscountKind, blank=True, default="")
+    discount_value = models.PositiveBigIntegerField(default=0)
+    discount_by = models.ForeignKey(
+        "business.Staff", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    discount_reason = models.CharField(max_length=200, blank=True)
 
     def __str__(self) -> str:
         return f"{self.get_bill_type_display()} {self.get_status_display()}"
+
+    @property
+    def discount(self) -> calc.Discount | None:
+        if self.discount_kind == self.DiscountKind.PERCENT and self.discount_value:
+            return calc.Discount(percent_bp=self.discount_value)
+        if self.discount_kind == self.DiscountKind.FLAT and self.discount_value:
+            return calc.Discount(flat=self.discount_value)
+        return None
 
 
 class OrderLine(Pushed, BusinessOwned):
@@ -237,7 +260,9 @@ class Bill(Pushed, Immutable, BusinessOwned):
 
     counter = models.ForeignKey("business.Counter", on_delete=models.PROTECT, related_name="+")
     shift = models.ForeignKey(Shift, on_delete=models.PROTECT, related_name="bills")
-    order = models.OneToOneField(Order, on_delete=models.PROTECT, related_name="bill")
+    # Usually one bill per order. A printed table bill that is cancelled sends its order back
+    # to ordering, and the next bill for that table is a second bill on the same order.
+    order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="bills")
     cashier = models.ForeignKey("business.Staff", on_delete=models.PROTECT, related_name="+")
     number = models.CharField(_("bill number"), max_length=16)
     financial_year = models.PositiveIntegerField()
@@ -247,6 +272,7 @@ class Bill(Pushed, Immutable, BusinessOwned):
     token = models.PositiveIntegerField(null=True, blank=True)
     business_day = models.DateField()
     composition = models.BooleanField(default=False)
+    discount = models.BigIntegerField(default=0, help_text="Taken off before tax, in paise.")
     taxable = models.BigIntegerField()
     cgst = models.BigIntegerField()
     sgst = models.BigIntegerField()
@@ -270,7 +296,11 @@ class Bill(Pushed, Immutable, BusinessOwned):
 
     @property
     def paid(self) -> bool:
-        return self.payments.exists()
+        return bool(self.payments.all())  # uses prefetched payments when a list has them
+
+    @property
+    def cancelled(self) -> bool:
+        return hasattr(self, "cancellation")
 
 
 class BillLine(Pushed, Immutable, BusinessOwned):
@@ -288,6 +318,7 @@ class BillLine(Pushed, Immutable, BusinessOwned):
     unit_price = models.BigIntegerField()
     gst_rate_bp = models.PositiveIntegerField()
     hsn_sac = models.CharField(max_length=8, blank=True)
+    discount = models.BigIntegerField(default=0, help_text="This line's share, before tax.")
     taxable = models.BigIntegerField()
     cgst = models.BigIntegerField()
     sgst = models.BigIntegerField()
@@ -318,6 +349,143 @@ class Payment(Pushed, Immutable, BusinessOwned):
 
     def __str__(self) -> str:
         return f"{self.method} {self.amount}"
+
+
+class BillCancel(Pushed, Immutable, BusinessOwned):
+    """A bill cancelled with the owner PIN (US5 scenario 1). The bill keeps its number.
+
+    ``refund`` is the cash given back from the drawer: the bill's payment, or nothing for a
+    table bill that was printed but not yet paid.
+    """
+
+    counter = models.ForeignKey("business.Counter", on_delete=models.PROTECT, related_name="+")
+    bill = models.OneToOneField(Bill, on_delete=models.PROTECT, related_name="cancellation")
+    shift = models.ForeignKey(Shift, on_delete=models.PROTECT, related_name="cancels")
+    staff = models.ForeignKey("business.Staff", on_delete=models.PROTECT, related_name="+")
+    approved_by = models.ForeignKey("business.Staff", on_delete=models.PROTECT, related_name="+")
+    reason = models.CharField(max_length=200)
+    refund = models.BigIntegerField(default=0)
+
+    def __str__(self) -> str:
+        return f"{self.bill_id} cancelled"
+
+
+class CreditNote(Pushed, Immutable, BusinessOwned):
+    """A refund against a bill of a closed shift (US5 scenario 4, FR-025).
+
+    It has its own number series per counter and financial year (``ACN/26-27/0001``) and
+    copies the credited lines and their amounts. The refund is paid in cash from ``shift``.
+    """
+
+    counter = models.ForeignKey("business.Counter", on_delete=models.PROTECT, related_name="+")
+    shift = models.ForeignKey(Shift, on_delete=models.PROTECT, related_name="credit_notes")
+    bill = models.ForeignKey(Bill, on_delete=models.PROTECT, related_name="credit_notes")
+    number = models.CharField(_("credit note number"), max_length=18)
+    financial_year = models.PositiveIntegerField()
+    sequence = models.PositiveIntegerField()
+    business_day = models.DateField()
+    staff = models.ForeignKey("business.Staff", on_delete=models.PROTECT, related_name="+")
+    approved_by = models.ForeignKey("business.Staff", on_delete=models.PROTECT, related_name="+")
+    reason = models.CharField(max_length=200)
+    taxable = models.BigIntegerField()
+    cgst = models.BigIntegerField()
+    sgst = models.BigIntegerField()
+    total = models.BigIntegerField()
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["business", "number"], name="creditnote_number_unique"),
+            models.UniqueConstraint(
+                fields=["counter", "financial_year", "sequence"],
+                name="creditnote_sequence_unique",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.number
+
+
+class CreditNoteLine(Pushed, Immutable, BusinessOwned):
+    credit_note = models.ForeignKey(CreditNote, on_delete=models.PROTECT, related_name="lines")
+    bill_line = models.ForeignKey(BillLine, on_delete=models.PROTECT, related_name="credits")
+    position = models.PositiveIntegerField()
+    name = models.CharField(max_length=120)
+    quantity = models.PositiveIntegerField()
+    unit_price = models.BigIntegerField()
+    gst_rate_bp = models.PositiveIntegerField()
+    hsn_sac = models.CharField(max_length=8, blank=True)
+    taxable = models.BigIntegerField()
+    cgst = models.BigIntegerField()
+    sgst = models.BigIntegerField()
+    total = models.BigIntegerField()
+
+    class Meta:
+        ordering = ["position"]
+
+    def __str__(self) -> str:
+        return f"{self.quantity} x {self.name}"
+
+
+class CashOut(Pushed, Immutable, BusinessOwned):
+    """Cash taken from the drawer during a shift, for example to pay a supplier (US6 sc. 6)."""
+
+    counter = models.ForeignKey("business.Counter", on_delete=models.PROTECT, related_name="+")
+    shift = models.ForeignKey(Shift, on_delete=models.PROTECT, related_name="cash_outs")
+    staff = models.ForeignKey("business.Staff", on_delete=models.PROTECT, related_name="+")
+    amount = models.BigIntegerField()
+    reason = models.CharField(max_length=200)
+
+    class Meta:
+        ordering = ["created_at"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="cashout_amount_positive")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.amount} {self.reason}"
+
+
+class CashCount(Pushed, Immutable, BusinessOwned):
+    """The note-wise count that closed a shift (US6 scenarios 2 and 3, FR-028).
+
+    ``notes`` maps each note in rupees ("500") to how many were counted; ``coins`` is the coin
+    total in paise. ``expected`` is what the drawer should hold, worked out when it closed.
+    """
+
+    counter = models.ForeignKey("business.Counter", on_delete=models.PROTECT, related_name="+")
+    shift = models.OneToOneField(Shift, on_delete=models.PROTECT, related_name="count")
+    staff = models.ForeignKey("business.Staff", on_delete=models.PROTECT, related_name="+")
+    notes = models.JSONField(default=dict)
+    coins = models.BigIntegerField(default=0)
+    counted = models.BigIntegerField()
+    expected = models.BigIntegerField()
+    difference = models.BigIntegerField(help_text="Counted minus expected: below 0 is short.")
+    reason = models.CharField(max_length=200, blank=True)
+
+    def __str__(self) -> str:
+        return f"{self.shift_id}: {self.counted}"
+
+
+class DayEvent(Pushed, Immutable, BusinessOwned):
+    """Close day, pause or resume at the counter, each with the owner PIN (FR-013b, FR-013c)."""
+
+    class Kind(models.TextChoices):
+        CLOSE = "close", _("Day closed")
+        PAUSE = "pause", _("Paused")
+        RESUME = "resume", _("Resumed")
+
+    counter = models.ForeignKey("business.Counter", on_delete=models.PROTECT, related_name="+")
+    kind = models.CharField(max_length=10, choices=Kind)
+    business_day = models.DateField()
+    staff = models.ForeignKey("business.Staff", on_delete=models.PROTECT, related_name="+")
+    approved_by = models.ForeignKey("business.Staff", on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.business_day} {self.kind}"
 
 
 class SoldOutSwitch(Pushed, Immutable, BusinessOwned):

@@ -22,7 +22,7 @@ from django.utils.translation import gettext as _
 from django.views.decorators.http import require_POST
 
 from tn25.audit import log as audit
-from tn25.billing.models import Bill, BillLine, sold_out_keys
+from tn25.billing.models import Bill, BillLine, CreditNote, Shift, sold_out_keys
 from tn25.business.models import Business, Counter, Outlet, Staff
 from tn25.core import rls
 from tn25.core.businessday import business_day
@@ -516,7 +516,7 @@ def bills(request: HttpRequest, business: Business) -> HttpResponse:
         day = today
     day_bills = (
         Bill.objects.filter(business=business, business_day=day)
-        .select_related("counter", "cashier")
+        .select_related("counter", "cashier", "cancellation")
         .order_by("counter__name", "sequence")
     )
     return render(
@@ -540,5 +540,24 @@ def bill_detail(request: HttpRequest, business: Business, pk: str) -> HttpRespon
     return render(
         request,
         "owner/bill_detail.html",
-        {"bill": bill, "lines": bill.lines.all(), "payments": bill.payments.all()},
+        {
+            "bill": bill,
+            "lines": bill.lines.all(),
+            "payments": bill.payments.all(),
+            "cancel": getattr(bill, "cancellation", None),
+            "credit_notes": CreditNote.objects.filter(bill=bill)
+            .select_related("approved_by", "staff")
+            .prefetch_related("lines"),
+        },
     )
+
+
+@owner_view
+def shifts(request: HttpRequest, business: Business) -> HttpResponse:
+    """Shifts sent by counters, newest first: expected, counted and the difference (T424)."""
+    rows = (
+        Shift.objects.filter(business=business)
+        .select_related("counter", "opened_by", "closed_by", "count")
+        .order_by("-created_at")[:100]
+    )
+    return render(request, "owner/shifts.html", {"shifts": rows})

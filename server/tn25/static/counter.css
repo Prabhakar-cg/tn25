@@ -274,3 +274,41 @@ table.data tr.is-off td:first-child { color: var(--muted); }
 .move-form { display: flex; gap: 6px; margin-top: 6px; }
 .counter .move-form select { flex: 1; font: inherit; padding: 6px 8px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--surface); }
 .empty.billed { gap: 10px; color: var(--ink-2); }
+/* M4: discounts, bill page, shift and cash count */
+.discount summary { list-style: none; text-align: center; }
+.discount-form { display: grid; grid-template-columns: 1.2fr 1fr 80px auto; align-items: end; gap: 8px; margin-top: 6px; padding: 10px; background: var(--sunken); border-radius: var(--radius-s); }
+.discount-form label { display: grid; gap: 3px; font-size: 12.5px; }
+.counter .discount-form input, .counter .discount-form select { padding: 7px 9px; font: inherit; border: 1px solid var(--line-2); border-radius: 7px; background: var(--surface); min-width: 0; }
+.joined { display: flex; }
+.counter .joined input { border-radius: 7px 0 0 7px; width: 100%; }
+.counter .joined select { border-radius: 0 7px 7px 0; border-left: 0; flex: none; width: 46px; padding: 7px 4px; }
+.discount-row .link-btn { width: auto; margin: 0; padding: 0 4px; display: inline; }
+.page-head.split { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.find-form { display: flex; gap: 6px; }
+.counter .find-form input, .counter .stack input, .counter .qty-row input, .counter table.count input { padding: 8px 10px; font: inherit; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); }
+.counter .find-form input { width: 280px; }
+.bill-grid { display: grid; grid-template-columns: 1fr minmax(280px, 360px); gap: 14px; align-items: start; }
+.bill-actions { display: grid; gap: 10px; }
+.action-card { padding: 14px 16px; margin: 0; }
+.action-card summary { cursor: pointer; font-weight: 600; }
+.action-card.danger summary { color: var(--bad); }
+.stack { display: grid; gap: 10px; margin-top: 10px; }
+.stack label { display: grid; gap: 4px; font-size: 13px; }
+.stack p { margin: 0; font-size: 13px; }
+.qty-row { display: grid !important; grid-template-columns: 1fr 70px auto; align-items: center; gap: 8px; }
+.counter .danger-btn { background: var(--bad); color: #fff; padding: 10px; border-radius: 9px; font-weight: 600; }
+.pad { padding: 10px 16px; margin: 0; }
+.small-print { font-size: 13px; margin: 0; }
+.shift-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
+.shift-grid .card h2 { margin: 0 0 8px; font-size: 16px; }
+.cash-sum { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; margin: 0 0 12px; font-variant-numeric: tabular-nums; }
+.cash-sum dd { margin: 0; text-align: right; }
+.cash-sum .strong { font-weight: 700; }
+table.data.compact td { padding: 6px 8px; }
+.counter table.count input { width: 90px; }
+.bad-text { color: var(--bad); }
+.counter .alert.warn { background: var(--warn-soft); color: var(--warn); }
+.tag.warn { background: var(--warn-soft); color: var(--warn); }
+.tag.paused { text-decoration: none; font-size: 13px; padding: 5px 12px; }
+tr.muted td { color: var(--muted); }
+.card > h2:first-child { margin-top: 0; }

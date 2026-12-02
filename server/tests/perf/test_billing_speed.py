@@ -196,6 +196,45 @@ def test_billing_actions_stay_fast_with_a_year_of_bills(client, business):
 
         results["tables screen"] = timed(tables)
         results["add and send to kitchen"] = timed(send)
+
+        # M4: owner-approved actions and the shift pages, with a year of bills behind them.
+        client.post("/counter/bill/type/", {"type": "general"}, HTTP_HX_REQUEST="1")
+
+        def discount():
+            shown = add()
+            response = client.post(
+                "/counter/bill/discount/",
+                {"order": shown["order"], "kind": "percent", "value": "10",
+                 "reason": "Regular", "pin": "1234"},
+                HTTP_HX_REQUEST="1",
+            )  # fmt: skip
+            assert response.status_code == 200 and "Discount approved" in response.content.decode()
+            client.post("/counter/bill/discount/clear/", {"order": shown["order"]},
+                        HTTP_HX_REQUEST="1")  # fmt: skip
+
+        def cancel():
+            bill = Bill.objects.filter(shift__status="open", cancellation__isnull=True,
+                                       payments__isnull=False).first()  # fmt: skip
+            assert bill is not None
+            response = client.post(
+                f"/counter/bills/{bill.pk}/cancel/", {"reason": "Test", "pin": "1234"}
+            )
+            assert response.status_code == 302
+
+        def find():
+            response = client.get("/counter/bills/find/", {"number": "54321"})
+            assert response.status_code == 302
+
+        def shift_pages():
+            assert client.get("/counter/shift/").status_code == 200
+            assert client.get("/counter/shift/close/").status_code == 200
+
+        results["discount with owner PIN"] = timed(discount)
+        for _ in range(RUNS + 1):
+            pay()
+        results["cancel bill with owner PIN"] = timed(cancel)
+        results["find a bill by number"] = timed(find)
+        results["shift and close-shift pages"] = timed(shift_pages)
     report = []
     for name, runs in results.items():
         report.append(

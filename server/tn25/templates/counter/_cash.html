@@ -1,0 +1,8 @@
+{% load i18n tn25 %}<dl class="cash-sum">
+  <dt>{% translate "Opening cash" %}</dt><dd>{{ cash.opening|inr }}</dd>
+  <dt>{% translate "Cash bills" %}</dt><dd>+ {{ cash.sales|inr }}</dd>
+  {% if cash.cancelled %}<dt>{% translate "Given back for cancelled bills" %}</dt><dd>− {{ cash.cancelled|inr }}</dd>{% endif %}
+  {% if cash.refunds %}<dt>{% translate "Credit note refunds" %}</dt><dd>− {{ cash.refunds|inr }}</dd>{% endif %}
+  {% if cash.cash_out %}<dt>{% translate "Cash taken out" %}</dt><dd>− {{ cash.cash_out|inr }}</dd>{% endif %}
+  <dt class="strong">{% translate "Expected in the drawer" %}</dt><dd class="strong">{{ cash.expected|inr }}</dd>
+</dl>
