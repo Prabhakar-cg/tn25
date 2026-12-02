@@ -67,3 +67,21 @@ jobs:
           fi
           echo "::error::Link the spec this PR implements (for example specs/001-phase-0-foundations/spec.md) in the PR description, or add the no-spec label for a tiny fix."
           exit 1
+      - name: PR description follows the template
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          # Bots write their own descriptions.
+          case "$PR_AUTHOR" in dependabot\[bot\]|github-actions\[bot\]) exit 0 ;; esac
+          # Same rule as .github/scripts/pre_pr_check.py: each section exists and has text.
+          printf '%s' "$PR_BODY" | perl -0e '
+            my $b = do { local $/; <STDIN> };
+            $b =~ s/<!--.*?-->//gs;
+            my $bad = 0;
+            for my $h ("What changed", "How it was tested") {
+              if ($b !~ /^##\s+\Q$h\E\s*$(.*?)(?=^##\s|\z)/ms || $1 !~ /[A-Za-z0-9]/) {
+                print "::error::Fill in the \"## $h\" section of the PR template.\n"; $bad = 1;
+              }
+            }
+            exit $bad;'

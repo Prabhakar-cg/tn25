@@ -1,10 +1,10 @@
 <!--
 Sync Impact Report
-- Version change: 1.0.0 → 1.0.1 (PATCH: native apps renumbered to phase 7 after the managed cloud phase was added)
-- Principles added: I–XI (all new)
-- Sections added: Technology Constraints, Development Workflow and Quality Gates, Governance
-- Templates reviewed: plan-template.md (Constitution Check reads gates from this file) ✅,
-  spec-template.md ✅, tasks-template.md ✅ — no edits required
+- Version change: 1.0.1 → 1.1.0 (MINOR: "Pull Request Hygiene" added under Development Workflow;
+  CodeRabbit changed from a passing review to an advisory review whose major findings are fixed)
+- Reason: lessons from the first week of CI, see specs/lessons/ci-2026-12.md
+- Templates updated: plan-template.md (Delivery and PR plan) ✅, tasks-template.md (Before the
+  pull request phase) ✅, spec-template.md (no change) ✅, .github/pull_request_template.md ✅
 - Deferred items: project licence (decide before the first paying customer)
 -->
 
@@ -152,10 +152,26 @@ user-facing strings outside translation files).
 - Branches: feature branch → pull request into `develop` → release pull request into
   `main`, tagged `vX.Y.Z`. Commit messages and PR titles follow Conventional Commits.
 - Required before merge into `develop` or `main`: CI (lint, types, tests), security
-  checks, PR checks (title, spec link), SonarCloud quality gate, and a passing
-  CodeRabbit review.
+  checks, PR checks (title, spec link, description), and the SonarCloud quality gate.
+- CodeRabbit reviews every feature pull request and is advisory: its major and critical
+  findings and any real bug it finds are fixed before merge; minor points may be carried
+  to the next milestone's tasks with the PR number.
 - Each plan's Constitution Check lists every principle above and states how the feature
   complies or why an exception is justified (recorded under Complexity Tracking).
+
+### Pull Request Hygiene
+
+- The author runs `.github/scripts/pre_pr_check.py` (title, description, spec link or
+  `no-spec`, base branch, size, lock file) and the local lint, type and test commands before
+  opening a pull request, and again before each push to an open one.
+- Milestones are tried on the Pi server and the Windows counter before their pull request
+  is opened.
+- A pull request stays under 100 reviewable files, and should stay under 60. A larger
+  milestone is opened as a planned series of smaller pull requests.
+- Review fixes are pushed in one batch per review round; a third round is avoided by
+  carrying non-bug minor points forward.
+- Every package imported at runtime is a direct dependency, and every file that records the
+  version is listed in `release-please-config.json`.
 
 ## Governance
 
@@ -167,4 +183,4 @@ user-facing strings outside translation files).
 - Reviewers (human and CodeRabbit) check compliance on every pull request. Runtime
   development guidance lives in `CLAUDE.md` and `docs/`.
 
-**Version**: 1.0.1 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-12-01
+**Version**: 1.1.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-12-02
