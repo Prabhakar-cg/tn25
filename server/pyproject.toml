@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Billing, stock and analytics platform for Tamil Nadu hotels"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "django>=5.2,<5.3",
+    "django>=5.2,<6.2",
     "djangorestframework>=3.16,<4",
     "drf-spectacular>=0.28,<1",
     "django-environ>=0.12,<1",
@@ -18,8 +18,8 @@ dependencies = [
 server = [
     "psycopg[binary]>=3.2,<4",
     "celery>=5.5,<6",
-    "redis>=5.2,<7",
-    "gunicorn>=23,<24; sys_platform != 'win32'",
+    "redis>=5.2,<9",
+    "gunicorn>=23,<28; sys_platform != 'win32'",
 ]
 # Counter mode: Waitress serves Django on the Windows counter PC.
 counter = [
