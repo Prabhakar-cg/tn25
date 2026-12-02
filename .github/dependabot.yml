@@ -4,6 +4,7 @@ updates:
     directories:
       - "/"
       - "/.github/actions/setup-uv"
+    target-branch: "develop"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
@@ -16,11 +17,16 @@ updates:
 
   - package-ecosystem: "uv"
     directory: "/server"
+    target-branch: "develop"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
     commit-message:
       prefix: "build"
+    ignore:
+      # Stay on Django 5.2 LTS; only take its patch releases.
+      - dependency-name: "django"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       python-dev:
         dependency-type: "development"
