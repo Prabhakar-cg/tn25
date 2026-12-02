@@ -417,7 +417,22 @@ def test_status_bar_shows_waiting_and_stuck(client, config, business):
         body = client.get("/counter/status/").content.decode()
     assert "Records waiting: 2" in body
     assert "Bills waiting to send: 0" in body
-    assert "1 record could not be sent" in body
+    assert "1 record was refused by the server" in body
+
+
+def test_sync_now_puts_refused_records_back_in_the_queue(client, config, business):
+    """A server on older code refused records (M4 trial); after updating it, Sync now
+    sends them again. Refused again, they are set aside again by the next push."""
+    queue(2, business)
+    first = OutboxEntry.objects.order_by("seq")[0]
+    OutboxEntry.objects.filter(pk=first.pk).update(rejected_at=NOW, error="not sent by counters")
+    with counter_mode:
+        response = client.post("/counter/sync-now/")
+    assert response.status_code == 200
+    assert "refused" not in response.content.decode()
+    first.refresh_from_db()
+    assert first.rejected_at is None and first.error == ""
+    assert OutboxEntry.objects.count() == 2
 
 
 # --- counter: backups ----------------------------------------------------------------

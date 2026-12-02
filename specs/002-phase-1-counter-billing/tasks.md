@@ -368,6 +368,11 @@ then US6 (cash out, shift close, close day, pause), each merged before the next 
 - [x] T424 [US5][US6] Owner pages: bills show cancelled (who, when, why), discounts and credit
   notes; a Shifts page lists each shift's expected, counted, difference and reason
 
+- [x] T425 From the trial: "Sync now" puts records the server refused back in the queue.
+  Two order lines from the M3 trial were refused because the Pi still ran pre-M3 code when
+  the laptop sent them, and refused records used to stay aside for good. The banner now
+  says to update the server, then press Sync now
+
 ### Carried over from the PR #11 review
 
 - [x] T400 Property test for the outbox: generated sequences of sends, removals and bills on
