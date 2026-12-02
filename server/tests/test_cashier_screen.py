@@ -345,7 +345,8 @@ def test_pay_refuses_short_cash_and_empty_orders(client, on_shift):
     response = pay(client, {"received": "10"})
     assert response.status_code == 200
     assert not Bill.objects.exists()
-    assert "abc" not in pay(client, {"received": "abc"}).content.decode()
+    # Look for the echoed input, not bare "abc": line IDs are UUIDs and can contain it.
+    assert 'value="abc"' not in pay(client, {"received": "abc"}).content.decode()
     assert not Bill.objects.exists()
 
 

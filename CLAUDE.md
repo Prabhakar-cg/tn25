@@ -41,8 +41,8 @@ Why: see `specs/lessons/ci-2026-12.md`. The short version:
    one push, then comment `@coderabbitai review` once. Carry minor non-bug points to the next
    milestone's `tasks.md` ("Carried over from the PR #N review"). Its free plan allows about
    one review an hour, so do not push repeatedly waiting for it. If its first review was
-   skipped with "Review limit reached", it does not retry on its own: comment
-   `@coderabbitai review` once after the limit resets.
+   skipped with "Review limit reached", the next push starts it; with no push planned,
+   comment `@coderabbitai review` once after the limit resets.
 6. **Merging is Prabha's.** Every merge uses the admin bypass of `read-only-lockdown`.
 
 ## Facts about this repository's automation
