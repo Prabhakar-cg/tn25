@@ -10,6 +10,7 @@
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
         { "type": "toml", "path": "server/pyproject.toml", "jsonpath": "$.project.version" },
+        { "type": "toml", "path": "server/uv.lock", "jsonpath": "$.package[?(@.name=='tn25' || @.name.value=='tn25')].version" },
         { "type": "generic", "path": "server/tn25/__init__.py" }
       ]
     }
