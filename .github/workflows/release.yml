@@ -1,0 +1,173 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: release-please
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      created: ${{ steps.rp.outputs.release_created }}
+      tag: ${{ steps.rp.outputs.tag_name }}
+    steps:
+      - id: rp
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  build:
+    name: build bundles and SBOMs
+    needs: release-please
+    if: needs.release-please.outputs.created == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.release-please.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.32"
+          python-version: "3.12"
+      - name: Build server and counter bundles
+        run: |
+          mkdir -p dist
+          git archive --format=tar.gz --prefix="tn25-$TAG/" -o "dist/tn25-server-$TAG.tar.gz" HEAD server deploy docs README.md
+          git archive --format=zip --prefix="tn25-$TAG/" -o "dist/tn25-counter-$TAG.zip" HEAD server counter README.md
+      - name: CycloneDX SBOMs
+        working-directory: server
+        run: |
+          UV_PROJECT_ENVIRONMENT=.venv-server uv sync --frozen --no-dev --extra server
+          uvx --from cyclonedx-bom==9.0.0 cyclonedx-py environment .venv-server --of JSON -o "../dist/tn25-server-$TAG.cdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist-server
+          path: dist/
+          retention-days: 30
+
+  counter-sbom:
+    name: counter SBOM (Windows, includes Windows-only packages)
+    needs: release-please
+    if: needs.release-please.outputs.created == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.release-please.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.32"
+          python-version: "3.12"
+      - name: CycloneDX SBOM of the counter as installed on Windows
+        working-directory: server
+        shell: bash
+        run: |
+          mkdir -p ../dist
+          UV_PROJECT_ENVIRONMENT=.venv-counter uv sync --frozen --no-dev --extra counter
+          uvx --from cyclonedx-bom==9.0.0 cyclonedx-py environment .venv-counter --of JSON -o "../dist/tn25-counter-$TAG.cdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist-counter
+          path: dist/
+          retention-days: 30
+
+  scan:
+    name: grype (${{ matrix.target }})
+    needs: [release-please, build, counter-sbom]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        target: [server, counter]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist-${{ matrix.target }}
+          path: dist
+      - uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          sbom: dist/tn25-${{ matrix.target }}-${{ needs.release-please.outputs.tag }}.cdx.json
+          fail-build: true
+          severity-cutoff: high
+          output-format: json
+          output-file: grype-${{ matrix.target }}-${{ needs.release-please.outputs.tag }}.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: grype-${{ matrix.target }}
+          path: grype-${{ matrix.target }}-${{ needs.release-please.outputs.tag }}.json
+          retention-days: 30
+
+  sign:
+    name: sign (enabled from first hotel release)
+    needs: [release-please, scan]
+    # Switch on (remove `false &&`) before the first release goes to a real hotel.
+    if: false && needs.release-please.outputs.created == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-dist-*
+          path: dist
+          merge-multiple: true
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Keyless signatures
+        run: for f in dist/*.tar.gz dist/*.zip; do cosign sign-blob --yes --bundle "$f.sigstore.json" "$f"; done
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+
+  publish:
+    name: publish (needs owner approval)
+    needs: [release-please, scan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.release-please.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{release-dist-*,grype-*}"
+          path: dist
+          merge-multiple: true
+      - name: Attach files and publish the draft release
+        run: |
+          (cd dist && sha256sum ./* > SHA256SUMS)
+          gh release upload "$TAG" dist/* --clobber
+          gh release edit "$TAG" --draft=false

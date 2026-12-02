@@ -1,0 +1,38 @@
+{% extends "base.html" %}{% load i18n static %}
+{% block head %}<link rel="stylesheet" href="{% static 'owner.css' %}">{% endblock %}
+{% block body_class %}owner{% endblock %}
+{% block body %}
+{% if user.is_authenticated %}
+<div class="shell">
+  <aside class="side">
+    <a class="side-brand" href="{% url 'owner-home' %}"><span class="mark" aria-hidden="true"></span><span>{% translate "Tn25 owner" %}</span></a>
+    {% url 'owner-home' as u_home %}{% url 'owner-bills' as u_bills %}{% url 'owner-items' as u_items %}{% url 'owner-tables' as u_tables %}{% url 'owner-staff' as u_staff %}{% url 'owner-counters' as u_counters %}{% url 'owner-business' as u_business %}
+    <nav>
+      <p class="side-label">{% translate "Sales" %}</p>
+      <a href="{{ u_home }}" class="{% if request.path == u_home %}current{% endif %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10 M10 20V4 M16 20v-7 M22 20H2"/></svg>{% translate "Home" %}</a>
+      <a href="{{ u_bills }}" class="{% if u_bills in request.path %}current{% endif %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6"/></svg>{% translate "Bills" %}</a>
+      <p class="side-label">{% translate "Setup" %}</p>
+      <a href="{{ u_items }}" class="{% if u_items in request.path %}current{% endif %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16 M4 12h16 M4 18h16"/></svg>{% translate "Menu" %}</a>
+      <a href="{{ u_tables }}" class="{% if u_tables in request.path %}current{% endif %}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="4" rx="1"/><path d="M6 11v8 M18 11v8"/></svg>{% translate "Tables" %}</a>
+      <a href="{{ u_staff }}" class="{% if u_staff in request.path %}current{% endif %}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>{% translate "Staff" %}</a>
+      <a href="{{ u_counters }}" class="{% if u_counters in request.path %}current{% endif %}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8 M12 16v4"/></svg>{% translate "Counters" %}</a>
+      <a href="{{ u_business }}" class="{% if u_business in request.path %}current{% endif %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18 M5 21V8l7-5 7 5v13 M9 21v-6h6v6"/></svg>{% translate "Business" %}</a>
+    </nav>
+    <form method="post" action="{% url 'account_logout' %}" class="side-foot">{% csrf_token %}<span class="muted">{{ user.email }}</span><button class="ghost small" type="submit">{% translate "Sign out" %}</button></form>
+  </aside>
+  <main class="content">
+{% else %}
+<main class="auth">
+  <div class="auth-card">
+    <div class="auth-brand"><span class="mark" aria-hidden="true"></span><strong>{% translate "Tn25 owner" %}</strong></div>
+{% endif %}
+    {% if messages %}<ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}
+    {% block content %}{% endblock %}
+{% if user.is_authenticated %}
+  </main>
+</div>
+{% else %}
+  </div>
+</main>
+{% endif %}
+{% endblock %}

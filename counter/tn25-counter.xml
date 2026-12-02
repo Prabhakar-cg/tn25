@@ -1,0 +1,27 @@
+<!--
+  WinSW service definition for the Tn25 counter.
+  install.ps1 copies this next to WinSW (renamed tn25-counter.exe) and fills in the paths.
+-->
+<service>
+  <id>Tn25Counter</id>
+  <name>Tn25 Counter</name>
+  <description>Tn25 billing counter: local database, printing and sync (runs offline).</description>
+  <executable>__PYTHON__</executable>
+  <arguments>-m tn25.counter_service</arguments>
+  <workingdirectory>__APP_DIR__</workingdirectory>
+  <env name="PYTHONPATH" value="__PYTHONPATH__" />
+  <env name="TN25_MODE" value="counter" />
+  <env name="TN25_DATA_DIR" value="__DATA_DIR__" />
+  <env name="TN25_ENV_FILE" value="__DATA_DIR__\counter.env" />
+  <env name="TN25_COUNTER_PORT" value="__PORT__" />
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>false</delayedAutoStart>
+  <onfailure action="restart" delay="5 sec" />
+  <onfailure action="restart" delay="30 sec" />
+  <resetfailure>1 hour</resetfailure>
+  <logpath>__DATA_DIR__\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+</service>

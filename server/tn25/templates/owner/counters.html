@@ -1,0 +1,29 @@
+{% extends "owner/base.html" %}{% load i18n %}
+{% block title %}{% translate "Counters" %}{% endblock %}
+{% block content %}
+<h1>{% translate "Counters" %}</h1>
+{% for counter, settings_form in counters %}
+<div class="panel">
+  <h2>{{ counter.name }} <span class="muted">{% translate "series" %} {{ counter.series }}</span>
+    {% include "owner/_hide_button.html" with kind="counter" obj=counter %}</h2>
+  <table class="list">
+    {% for token in counter.device_tokens.all %}
+    <tr><td>{% translate "Paired" %} {{ token.created_at|date:"j M Y, H:i" }}</td>
+      <td>{% if token.revoked_at %}{% translate "Revoked" %} {{ token.revoked_at|date:"j M Y, H:i" }}{% else %}{% translate "Last seen" %} {{ token.last_seen_at|date:"j M Y, H:i"|default:"-" }}{% endif %}</td>
+      <td>{% if not token.revoked_at %}<form method="post" action="{% url 'owner-token-revoke' token.pk %}">{% csrf_token %}<button class="secondary" type="submit">{% translate "Revoke" %}</button></form>{% endif %}</td></tr>
+    {% empty %}<tr><td class="muted">{% translate "Not paired yet." %}</td></tr>
+    {% endfor %}
+  </table>
+  <form method="post" action="{% url 'owner-counter-settings' counter.pk %}" class="inline-row">{% csrf_token %}
+    {{ settings_form.as_p }}<button type="submit" class="secondary">{% translate "Save" %}</button>
+  </form>
+  {% if not counter.hidden %}
+  <form method="post" action="{% url 'owner-counter-pair' counter.pk %}">{% csrf_token %}<button type="submit">{% translate "Pair a PC as this counter" %}</button></form>
+  {% endif %}
+</div>
+{% endfor %}
+<form method="post" class="panel">{% csrf_token %}
+  <h2>{% translate "Add counter" %}</h2>
+  <div class="inline-row">{{ form.as_p }}<button type="submit">{% translate "Add" %}</button></div>
+</form>
+{% endblock %}

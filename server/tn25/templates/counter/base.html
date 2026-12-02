@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% load i18n static %}
+{% block head %}<link rel="stylesheet" href="{% static 'counter.css' %}">{% endblock %}
+{% block body_class %}counter{% block counter_class %}{% endblock %}{% endblock %}
+{% block body %}
+{% block status_strip %}{% if config and config.is_paired %}<div class="status-strip" hx-get="{% url 'counter-status' %}" hx-trigger="every 5s" hx-swap="innerHTML">{% include "counter/_status.html" %}</div>{% endif %}{% endblock %}
+{% block counter_body %}{% endblock %}
+{% endblock %}

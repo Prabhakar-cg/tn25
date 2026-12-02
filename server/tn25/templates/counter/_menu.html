@@ -1,0 +1,21 @@
+{% load i18n tn25 %}<div id="menu" class="menu accent-{{ accent }}" data-cursor="{{ config.cursor }}" data-category="{{ current.pk|default:'' }}">
+  <nav class="rail" aria-label="{% translate 'Categories' %}">
+    {% for category in categories %}
+      <a href="?category={{ category.pk }}" hx-get="{% url 'counter-billing' %}?category={{ category.pk }}" hx-target="#menu" hx-swap="outerHTML" class="chip-{% cycle 0 1 2 3 4 5 %}{% if category == current %} active{% endif %}"><span class="swatch"></span>{{ category.name }}</a>
+    {% empty %}<span class="muted">{% translate "No menu yet. Add it on the owner pages." %}</span>
+    {% endfor %}
+  </nav>
+  <div class="item-grid">
+    {% for button in buttons %}
+    <button type="button" class="item-btn{% if button.sold_out %} off{% endif %}" {% if button.sold_out %}disabled{% endif %}
+      hx-post="{% url 'counter-add' %}" hx-vals='{"item": "{{ button.item.pk }}"{% if button.variant %}, "variant": "{{ button.variant.pk }}"{% endif %}}' hx-target="#order" hx-swap="outerHTML">
+      <span class="code">{{ button.code }}</span>
+      <span class="name">{% if button.variant %}{{ button.item.name }}<em>{{ button.variant.name }}</em>{% else %}{{ button.name }}{% endif %}</span>
+      <span class="price">{{ button.price|inr }}</span>
+      {% if button.sold_out %}<span class="ribbon">{% translate "Sold out" %}</span>{% endif %}
+    </button>
+    {% empty %}
+    {% if current %}<p class="muted">{% translate "No items in this category." %}</p>{% endif %}
+    {% endfor %}
+  </div>
+</div>

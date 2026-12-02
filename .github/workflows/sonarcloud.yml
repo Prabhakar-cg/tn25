@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - main
+      - develop
   pull_request:
     types: [opened, synchronize, reopened]
 permissions: {}
@@ -22,9 +23,14 @@ jobs:
         with:
           fetch-depth: 0  # Shallow clones should be disabled for a better relevancy of analysis
           persist-credentials: false
-      # This step should build, test and generate coverage reports
-      # - name: Build and test
-      #   run: <build + test + generate coverage reports>
+      - uses: ./.github/actions/setup-uv
+      - name: Build and test with coverage
+        working-directory: server
+        env:
+          DJANGO_SECRET_KEY: ci-only-not-a-secret
+        # The speed test runs without coverage in CI (ci.yml): timings under the coverage
+        # tracer measure the tracer, not the counter.
+        run: uv run pytest -q --cov --cov-report=xml:coverage.xml --ignore=tests/perf
       - name: Cache SonarQube packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -39,3 +45,7 @@ jobs:
           args: >
             -Dsonar.organization=prabha
             -Dsonar.projectKey=Prabhakar-cg_tn25
+            -Dsonar.sources=server/tn25
+            -Dsonar.tests=server/tests
+            -Dsonar.python.version=3.12
+            -Dsonar.python.coverage.reportPaths=server/coverage.xml

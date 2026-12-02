@@ -1,0 +1,16 @@
+{% extends "owner/base.html" %}{% load i18n %}
+{% block title %}{% translate "Staff" %}{% endblock %}
+{% block content %}
+<h1>{% translate "Staff" %}</h1>
+<p><a class="button" href="{% url 'owner-staff-add' %}">{% translate "Add cashier" %}</a></p>
+<table class="list">
+  <tr><th>{% translate "Name" %}</th><th>{% translate "Role" %}</th><th></th></tr>
+  {% for person in people %}
+  <tr class="{% if person.hidden %}hidden-row{% endif %}">
+    <td><a href="{% url 'owner-staff-edit' person.pk %}">{{ person.name }}</a>{% if person.hidden %} ({% translate "hidden" %}){% endif %}</td>
+    <td>{{ person.get_role_display }}</td>
+    <td>{% if person.role != "owner" %}{% include "owner/_hide_button.html" with kind="staff" obj=person %}{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}

@@ -1,0 +1,316 @@
+# Tasks: Phase 1 — Counter Billing
+
+**Input**: [spec.md](./spec.md), [plan.md](./plan.md)
+
+**Organisation**: one section per milestone. Tasks for M2–M6 are written when each milestone
+starts, so they reflect what was learned in the one before. Tests are written with (or before)
+the code in every task (Principle X).
+
+Format: `[ID] [P?] [Story] Description`. `[P]` = can be done in parallel with other `[P]` tasks.
+
+---
+
+## M1 — Menu and setup (US1, US2 pairing and pull)
+
+**Goal**: the owner sets up a hotel on the Pi, pairs the laptop, and the counter holds a full
+offline copy of the menu, tables, staff and settings.
+
+**Done when**: on the Pi, the demo hotel loads; the owner edits it on the owner pages; the
+laptop pairs with code and fingerprint check; with the network unplugged the counter still
+shows the menu; a price change on the dashboard reaches the counter within 60 seconds of
+reconnecting.
+
+### Foundations
+
+- [x] T101 [P] `tn25/core/ids.py`: UUIDv7 generator with tests (ordering, uniqueness,
+  version bits)
+- [x] T102 [P] `tn25/core/businessday.py`: business day for a timestamp and cutoff (default
+  04:00 Asia/Kolkata), with tests around midnight, cutoff and 1 April
+- [x] T103 Base model `BusinessOwned` (UUIDv7 pk, `business_id`, `created_at`, `updated_at`,
+  `hidden`). Built as explicit `business=` filters in every view plus PostgreSQL row-level
+  security as the safety net (T111), instead of a filtering manager, which would hide rows from
+  migrations, admin and sync code that must see them
+- [x] T104 Add dependencies (django-allauth, django-htmx) with licences noted; vendor
+  `htmx.min.js` with its SHA-256 in `static/vendor/README.md`
+- [x] T105 Translation setup: `locale/en/`, `{% translate %}` in templates, a test that fails on
+  untranslated literal strings in templates
+
+### US1 — Owner sets up the hotel
+
+- [x] T110 [US1] `business` app: Business (name, address, phone, GSTIN, FSSAI, GST scheme,
+  header, footer, settings JSON for cutoff and tokens), Outlet, Counter, Staff (role, PIN hash,
+  active); migrations; GSTIN format, check digit and state-33 warning with tests
+- [x] T111 [US1] PostgreSQL row-level security: policies on every `BusinessOwned` table (plus
+  business and sync clock), installed after each migrate, forced on the table owner;
+  middleware setting `tn25.business_id` per request; test with two businesses (CI PostgreSQL job)
+- [x] T112 [P] [US1] `menu` app: Category, MenuItem (short name, code, price paise, inclusive
+  flag, GST rate, HSN/SAC default 996331, packing charge paise), Variant (suffix, price,
+  packing charge); validation tests (non-negative paise, rate list editable)
+- [x] T113 [P] [US1] `seating` app: Area, Table; tests
+- [x] T114 [US1] Owner login with django-allauth (email + password, rate limit, HTTPS-only
+  cookies in server mode); first-login setup page for business details
+- [x] T115 [US1] Owner pages (HTMX, phone-friendly, minimal): business and GST, categories,
+  items with variants, areas and tables, cashiers and owner PIN; hide instead of delete; view
+  tests for each page including cross-business access denied
+- [x] T116 [US1] `audit` app: append-only AuditEvent (no update/delete at model and database
+  level), recorded for price and GST changes; tests
+- [x] T117 [US1] Demo hotel loader `manage.py load_demo_hotel` (about 40 TN items with variants,
+  2 areas, 8 tables, 2 cashiers, owner PIN); refuses if the login already has a business at
+  all (stricter than "has bills"); test
+
+### US2 — Pairing and pull sync
+
+- [x] T120 [US2] `sync` app: Pairing (one-time code, 15-minute expiry, single use), DeviceToken
+  (hashed, revocable); owner page "Pair a counter" showing code and CA fingerprint; tests for
+  expiry, reuse and revoke
+- [x] T121 [US2] `POST /api/sync/pair` and `GET /api/sync/pull?cursor=` (DRF, OpenAPI
+  documented, paged, server-owned models only, hidden rows included); API tests
+- [x] T122 [US2] Counter pairing screen: enter the server address, fetch the CA (no secret in
+  it), show its fingerprint for the owner to compare, and only then send the code over a link
+  verified with that CA; store the CA and token; billing blocked until the first full pull
+  completes
+- [x] T123 [US2] Counter pull client: applies all pages of one run in one transaction (so rows
+  may arrive in any order and a failed run changes nothing), stores the cursor, server wins for
+  master data; tests with a fake server (several pages, reversed order, failure, repeated pages)
+- [x] T124 [US2] `Tn25CounterWorker` service: `manage.py counter_worker` loop (pull every 60 s,
+  configurable), `counter/tn25-counter-worker.xml`, install.ps1 installs both services; DryRun
+  test in CI
+- [x] T125 [US2] Counter status bar on every screen: online/offline since, last sync, items
+  waiting; "Sync now" button
+- [x] T126 [US2] Clock check on each sync: warn above 5 minutes, block billing above 1 hour
+  (configurable); tests
+
+### Trying it
+
+- [x] T130 [P] `deploy/update.sh <branch>`: back up PostgreSQL, fetch and check out the branch,
+  re-run `setup.sh`, print `/healthz`; shellcheck clean. `setup.sh` also publishes Caddy's
+  local CA for pairing (checked on the arm64 CI job); `update.sh` itself is tried on the Pi
+- [x] T131 [P] `counter/update.ps1 -Branch <branch>`: back up SQLite, fetch and check out,
+  re-run `install.ps1`, print `/healthz`; PSScriptAnalyzer clean; `-DryRun` in CI
+- [x] T132 Try M1 with Prabha on the Pi and laptop (see Done when); fix what comes up. Done
+  2026-11-30: pairing, pull sync and the menu worked. Fixes from the trial: the counter runs on
+  python.org's signed Python (Smart App Control blocked uv's unsigned build), uv uses the
+  Windows certificate store (Norton inspects HTTPS), and empty categories say so
+- [x] T133 Open the M1 pull request into `develop` after Prabha's OK (PR #8, merged 2026-11-30)
+
+---
+
+## M2 — First bills (US3, US2 push)
+
+**Goal**: a cashier logs in with a PIN, opens a shift, and issues General and Parcel bills paid
+in cash, with the network unplugged. Bills print on the laptop and reach the Pi exactly once
+when the network returns.
+
+**Done when**: on the laptop, with Wi-Fi off, a cashier opens a shift and issues 10 General and
+Parcel bills (one with a packing charge, one with change given); each prints; numbers run
+`A/26-27/000001` upwards with no gaps; Wi-Fi back on, all 10 appear on the owner pages within
+2 minutes, once each; the speed test passes on the laptop.
+
+**Not in M2** (later milestones): kitchen tickets and daily tokens (M3), shift close with note
+count, owner PIN actions, cancel, discount, reprinting bills from earlier shifts and cash out
+(M4; reprints within the current shift are in M2, T226), ESC/POS printers (M5), and the rest of
+the dashboard (M6): last-sync time, audit list, CSV bills and GST summary exports and CSV menu
+import. M2 already shows today's sales on the owner home page.
+
+### Foundations
+
+- [x] T210 [P] `tn25/billing/calc.py`: pure functions for a bill: per-line GST (inclusive and
+  exclusive prices), variants, quantity, packing charge line on Parcel bills taxed at the item
+  rate, composition scheme (no GST), CGST/SGST split, totals in paise with no rounding.
+  Property tests (Hypothesis): totals equal the sum of lines, CGST + SGST equals line GST,
+  inclusive prices never change the amount the guest pays
+- [x] T211 [P] `billing` app models (counter-owned, UUIDv7, `business_id`, device
+  `created_at`): Shift (opened by, opening cash, status), Order and OrderLine (frozen name,
+  variant, price, GST rate, packing charge at the time of adding), Bill and BillLine (frozen
+  copies, number, type, cashier, shift, totals), Payment (cash received, change), NumberSeries
+  (counter, kind, financial year, last number). Bills have no update or delete path: model and
+  database guards, with tests
+- [x] T212 Bill issue service: one SQLite `BEGIN IMMEDIATE` transaction takes the next number,
+  writes Bill, lines, Payment and the outbox entries, so a bill is either whole with its number
+  or absent. Financial year change on 1 April starts a new series. Tests: concurrent issue,
+  1 April midnight, clock moved backwards
+- [x] T213 Power-cut test (SC-006): a subprocess issues bills in a loop and is killed at random
+  points 100 times; afterwards numbers have no gaps or repeats and every bill is complete
+
+### Cashier screen (US3)
+
+- [x] T220 [US3] Cashier PIN login at the counter, offline, against synced PIN hashes; 5 wrong
+  tries lock PIN entry for 5 minutes; idle lock after the business's minutes (default 5);
+  unlock with any cashier's PIN switches the user. Audited. Tests
+- [x] T221 [US3] Open shift: billing blocked until a shift is open with an opening cash amount;
+  one open shift per counter; the shift belongs to the business day it opened in. Tests
+- [x] T222 [US3] Billing screen (HTMX): General or Parcel; category tabs and item buttons (one
+  per variant); always-focused code box with `*n` quantity; search by short name or name;
+  tap adds 1 or increases quantity; remove or change quantity before issue without a PIN;
+  sold-out and hidden items greyed and refused; kitchen note per line. Keyboard: F-keys for
+  General, Parcel, Pay and Clear
+- [x] T223 [US3] Sold-out switch at the counter: "sold out today" (resets at the next business
+  day) and "off until switched back"; works offline, audited, pushed to the server; the
+  server shows it on the owner menu page
+- [x] T224 [US3] Pay cash: optional amount received shows change; confirm issues the bill
+  (T212), then queues the print; the screen is ready for the next bill without waiting for the
+  printer
+- [x] T225 [US3] Bill print (page mode for M2): bill layout per FR-032 (business, GSTIN, FSSAI,
+  number, date, type, cashier, lines, taxable value, CGST/SGST by rate, total, footer; PARCEL
+  marked; packing charge line), 80 mm and 58 mm widths, long names wrapped. Decided
+  2026-11-30: in M2 the bill prints from the counter window to the Windows default printer
+  (browser print), after the bill is saved; the screen is free for the next bill straight
+  away. Background printing by the worker comes with ESC/POS in M5
+- [x] T226 [US3] Recent bills list for the current shift on the counter (number, time, type,
+  total, print status) with Print again for the current shift only (earlier shifts need the
+  owner PIN, M4). Print status arrives with the print queue in M5: the browser print dialog
+  does not report whether the page came out
+- [x] T223 done: counter switches (an append-only row per press), pushed with T230, shown as
+  "sold out" on the owner menu page
+
+### Push sync (US2)
+
+- [x] T230 [US2] Counter outbox: OutboxEntry written in the same transaction as each
+  counter-owned row (bills, lines, payments, shifts, sold-out switches, audit events); status
+  bar shows items waiting
+- [x] T231 [US2] `POST /api/sync/push`: batches of up to 100, each entry accepted or duplicate
+  by UUID, validated against the device's business and counter, stored with `received_at`;
+  revoked tokens refused except for entries created before the revoke time (spec US2
+  scenario 6); RLS keeps businesses apart. API tests: same batch twice, out-of-order entries,
+  wrong business, after revoke
+- [x] T232 [US2] Worker push loop: a few seconds after each bill, batches of 100, entries
+  removed only after the server confirms, back-off capped at 5 minutes; tests with a fake
+  server that fails, times out and answers twice
+- [x] T233 [US2] Safety copy every 15 minutes while unsent records exist, and the nightly
+  SQLite backup keeping the last 7 (FR-041), both by the worker into `C:\ProgramData\Tn25\backups`
+- [x] T234 [US2] Owner pages: a simple Bills list (date, number, type, total, cashier, received
+  time) and bill detail, so pushed bills can be checked on the Pi. Totals and exports stay in M6
+
+### Speed and trying it
+
+- [x] T240 Speed test `tests/perf/`: seed 100,000 bills and 500 items; time add item, change
+  quantity and issue through the test client; fail above 200 ms. Runs in CI on Windows and on
+  the laptop (SC-001)
+- [x] T241 Demo hotel loader: add a cashier with a known PIN and parcel packing charges on a
+  few items (already there from M1: Priya and Karthik, PIN 1111; ₹5 packing on Meals and
+  Biryani)
+- [x] T242 Try M2 with Prabha on the Pi and laptop (see Done when); fix what comes up. Done 2026-12-01: counter 0002 migration restored (0003 added), demo hotel +10 dishes with --add-missing, trial scenario automated in tests/test_m2_trial.py
+- [x] T243 Open the M2 pull request into `develop` after Prabha's OK
+
+### Carried over from the PR #8 review (deferred by Prabha)
+
+- [x] T200 Detect a local clock change while offline (store a monotonic reading with each drift
+  measurement) so the clock status and billing block do not wait for the next pull.
+- [x] T201 Item codes unique per business across items and variants at the database level, or
+  a per-business lock held from the code check to the save. Done as the lock: the business
+  row is held from the check to the save.
+- [x] T202 One pull at a time on a counter (lock), saving only the fields each pull owns and
+  never clearing a "Sync now" request made during a pull. The field saving and "Sync now" parts
+  were done with T232; the lock is a flag on the counter's settings row, claimed in one update.
+- [x] T203 Pairing throttle shared across gunicorn workers (Redis cache) and per client behind
+  Caddy (`NUM_PROXIES`). Done with a file cache in the data folder (no Redis needed) and
+  `NUM_PROXIES` 1 on the server.
+- [x] T204 System check that warns when the server's database role is a superuser or has
+  BYPASSRLS.
+- [x] T205 Decide whether counter timings stay as database settings or also read environment
+  defaults; record it in plan.md. Decided: database settings only (plan decision 9).
+- [x] T206 Translate the `load_demo_hotel` messages if it becomes owner-facing. Decided: it
+  stays a tool for Prabha only, so its messages stay in English.
+
+## M3 — Tables and kitchen (US4)
+
+**Goal**: the cashier runs dine-in tables: open a table, send items to the kitchen in rounds,
+remove a sent item with the owner PIN (a CANCELLED ticket prints), move the order to another
+table, print the bill, record cash and see the table free again. General and Parcel bills get
+an optional daily token and a kitchen ticket when the counter prints them.
+
+**Done when**: on the laptop, tables T1 and T3 each get two kitchen rounds (tickets print to
+PDF with table, round, time, new items and notes); one sent item is removed with the owner PIN
+and a CANCELLED ticket prints; T3 moves to T5; both bills print, cash is recorded and the tables
+show free; with tokens on, a General bill prints token 1 and the next one token 2; everything
+reaches the Pi once.
+
+**Not in M3**: cancelling a printed bill and adding to it afterwards (M4: owner-PIN cancel and a
+new bill), discounts, shift close, a separate kitchen printer (M5: until then tickets print to
+the Windows default printer like bills), merging and splitting tables (out of phase 1).
+
+Decided 2026-12-01: Print bill on a table first sends any items not yet sent to the kitchen as a
+last round (its ticket prints with the bill). Kitchen tickets and tokens are settings of each
+counter, not the whole business, so branches can differ later.
+
+### Data
+
+- [x] T310 [US4] Models: KitchenTicket (round or cancel, round number, table, token, cashier,
+  approver and reason for a cancel) and KitchenTicketLine (frozen name, quantity, note), both
+  pushed and never changed; OrderLine gets the round it was sent in and a removed flag; Order
+  gets a Paid status (billed means bill printed, waiting for cash; earlier bills migrated);
+  Bill gets an optional token; Counter gets "kitchen tickets: print or none" (default none) and
+  "token numbers" (moved from Business, value copied). Tests
+- [x] T301 [US4] (carried from PR #9) Push OrderLine with the kitchen rounds: a line is queued
+  when it is sent, removed or billed; edits before that stay on the counter; a sent line is
+  never deleted. Server stores OrderLine, KitchenTicket and KitchenTicketLine. Tests
+
+### Services
+
+- [x] T311 [US4] `billing/kitchen.py`: send to kitchen (one ticket with only the unsent lines,
+  next round number), remove sent quantity with owner PIN and reason (CANCELLED ticket, audit),
+  move an open order to a free table (audit). One order per table at a time. Tests
+- [x] T312 [US4] `issue_bill` without payment for tables (unsent items sent first), then
+  `record_payment` marks the order paid and frees the table; General and Parcel bills are paid
+  on issue as before, get a kitchen ticket when the counter prints them, and a token (restarts
+  at 1 each business day, per counter) when tokens are on. Tests
+- [x] T313 Owner PIN check at the counter: any owner's PIN, sharing the 5-tries lockout. Tests
+
+### Screens
+
+- [x] T320 [US4] Tables screen (F5): tables by area showing free, ordering or bill printed,
+  running total and minutes since opened; tap to open the table on the billing screen
+- [x] T321 [US4] Table order on the billing screen: sent lines marked with their round and
+  locked, new lines editable; Send to kitchen, Print bill, Move table; after the bill prints,
+  Record cash with quick notes and change; adding items to a printed bill is refused
+- [x] T322 [US4] Kitchen ticket print page (large table or token, round, time, cashier, lines,
+  notes; CANCELLED tickets marked); bill shows the token large; General/Parcel bill and its
+  ticket print as one job
+- [x] T323 Owner Counters page: kitchen tickets and token settings per counter
+- [x] T302 (carried from PR #9) Fix the pay-guard comment in `counter/billing_views.py`:
+  ₹100 crore in paise is 12 digits, not 11
+
+### Trying it
+
+- [x] T340 Demo hotel: a new demo hotel's counter prints kitchen tickets. An existing demo
+  hotel keeps its settings (`--add-missing` adds dishes only): turn them on on the Counters page
+- [x] T341 Trial scenario automated in `tests/test_tables_kitchen.py` (plus
+  `tests/test_m3_migrations.py` for M2 data); speed test covers the tables screen and Send to
+  kitchen (100,000 bills: slowest 105 ms in the cloud). Same dish from several rounds is one
+  bill line unless its kitchen note differs
+- [x] T344 From the trial: the billing screen redraws its item buttons by itself when a sync
+  brings menu changes (an item hidden on the owner pages stayed on screen until a reload)
+- [x] T342 Try M3 with Prabha on the Pi and laptop (see Done when); fix what comes up. Done 2026-12-01: the item grid now redraws itself after a sync (T344)
+- [x] T345 PR #11 review: line and clear check and write in one transaction; a failed menu
+  redraw is retried; the tables screen loads open tables' lines in one query and the speed
+  test times a busy floor (12 of 20 tables taken); property test for a dish split across
+  rounds and a test that tokens are kept apart per counter
+- [x] T343 Open the M3 pull request into `develop` after Prabha's OK
+
+### Carried over from the PR #9 review
+
+- [x] T300 Clock check across restarts (done in PR #9): the drift is saved with the system's
+  boot id (Windows `BootId`, Linux `boot_id`), so any restart shows whatever the new uptime.
+  A drift saved without an id counts as another boot. Only on a system that gives no boot id
+  at all (not expected on Windows 10/11, which CI confirms has `BootId`) is the worker's
+  uptime noted at least once a minute (`clock_seen_mono`) the fallback; there a restart is
+  missed if the worker first runs later than the previous boot's last noted uptime, billing
+  may then block, and the next sync clears it. After a restart the saved drift is used and the check
+  moves onto the new boot; the `clock_block_seconds` billing block is unchanged. Tests:
+  `test_a_new_boot_id_is_a_restart_whatever_the_uptime` and the other restart tests.
+
+## M4 — Control (US5, US6)
+
+Tasks written when M3 is merged. Carried over from the PR #11 review:
+
+- [ ] T400 Property test for the outbox: generated sequences of sends, removals and bills on
+  several tables always queue KitchenTicket before its OrderLines and KitchenTicketLines,
+  and the server accepts every batch in order
+
+## M5 — Real printers (US7)
+
+Tasks written when M4 is merged.
+
+## M6 — Dashboard (US8)
+
+Tasks written when M5 is merged.

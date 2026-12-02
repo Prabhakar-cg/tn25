@@ -1,0 +1,18 @@
+{% extends "owner/base.html" %}{% load i18n %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+<form method="post">{% csrf_token %}
+  <div class="panel">{{ form.as_p }}</div>
+  <fieldset class="panel">
+    <legend>{% translate "Variants (sizes)" %}</legend>
+    <p class="muted">{% translate "Optional. For example Half and Full. Each variant gets its own button at the counter. Leave the rows empty for an item without sizes." %}</p>
+    {{ formset.management_form }}
+    {{ formset.non_form_errors }}
+    {% for vform in formset %}
+      <div class="inline-row">{{ vform.id }}{% for field in vform.visible_fields %}<p>{{ field.label_tag }}{{ field }}{{ field.errors }}</p>{% endfor %}</div>
+    {% endfor %}
+  </fieldset>
+  <button type="submit">{% translate "Save" %}</button>
+</form>
+{% endblock %}
