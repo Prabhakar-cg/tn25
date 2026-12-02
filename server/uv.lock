@@ -1085,6 +1085,7 @@ counter = [
 server = [
     { name = "celery" },
     { name = "gunicorn", marker = "sys_platform != 'win32'" },
+    { name = "packaging" },
     { name = "psycopg", extra = ["binary"] },
     { name = "redis" },
 ]
@@ -1115,6 +1116,7 @@ requires-dist = [
     { name = "djangorestframework", specifier = ">=3.16,<4" },
     { name = "drf-spectacular", specifier = ">=0.28,<1" },
     { name = "gunicorn", marker = "sys_platform != 'win32' and extra == 'server'", specifier = ">=23,<24" },
+    { name = "packaging", marker = "extra == 'server'", specifier = ">=24" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'server'", specifier = ">=3.2,<4" },
     { name = "redis", marker = "extra == 'server'", specifier = ">=5.2,<7" },
     { name = "waitress", marker = "extra == 'counter'", specifier = ">=3.0,<4" },

@@ -18,6 +18,8 @@ dependencies = [
 server = [
     "psycopg[binary]>=3.2,<4",
     "celery>=5.5,<6",
+    # kombu's Redis transport imports packaging; it used to arrive only via gunicorn.
+    "packaging>=24",
     "redis>=5.2,<7",
     "gunicorn>=23,<24; sys_platform != 'win32'",
 ]
