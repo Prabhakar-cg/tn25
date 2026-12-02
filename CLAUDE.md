@@ -44,7 +44,9 @@ Why: see `specs/lessons/ci-2026-12.md`. The short version:
    milestone's `tasks.md` ("Carried over from the PR #N review"). Its free plan allows about
    one review an hour, so do not push repeatedly waiting for it. If its first review was
    skipped with "Review limit reached", the next push starts it; with no push planned,
-   comment `@coderabbitai review` once after the limit resets.
+   comment `@coderabbitai review` once after the limit resets. Copilot's review is treated
+   the same way: advisory, one pass, fix real bugs, carry nits forward. It covers PRs that
+   CodeRabbit skips, so read it rather than ignoring it.
 6. **Merging is Prabha's.** Every merge uses the admin bypass of `read-only-lockdown`.
 
 ## Facts about this repository's automation

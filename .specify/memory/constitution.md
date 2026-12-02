@@ -1,7 +1,8 @@
 <!--
 Sync Impact Report
 - Version change: 1.0.1 → 1.1.0 (MINOR: "Pull Request Hygiene" added under Development Workflow;
-  CodeRabbit changed from a passing review to an advisory review whose major findings are fixed)
+  CodeRabbit changed from a passing review to an advisory review whose major findings are fixed;
+  Copilot review treated the same way)
 - Reason: lessons from the first week of CI, see specs/lessons/ci-2026-12.md
 - Templates updated: plan-template.md (Delivery and PR plan) ✅, tasks-template.md (Before the
   pull request phase) ✅, spec-template.md (no change) ✅, .github/pull_request_template.md ✅
@@ -153,8 +154,8 @@ user-facing strings outside translation files).
   `main`, tagged `vX.Y.Z`. Commit messages and PR titles follow Conventional Commits.
 - Required before merge into `develop` or `main`: CI (lint, types, tests), security
   checks, PR checks (title, spec link, description), and the SonarCloud quality gate.
-- CodeRabbit reviews every feature pull request and is advisory: its major and critical
-  findings and any real bug it finds are fixed before merge; minor points may be carried
+- CodeRabbit and Copilot review pull requests and are advisory: their major and critical
+  findings and any real bug they find are fixed before merge; minor points may be carried
   to the next milestone's tasks with the PR number.
 - Each plan's Constitution Check lists every principle above and states how the feature
   complies or why an exception is justified (recorded under Complexity Tracking).
