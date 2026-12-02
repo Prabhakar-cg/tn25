@@ -160,6 +160,25 @@ Examples of foundational tasks (adjust based on your project):
 
 ---
 
+## Before the Pull Request (every milestone)
+
+**Purpose**: open a PR that passes CI and review in one round (constitution: Pull Request
+Hygiene; specs/lessons/ci-2026-12.md)
+
+- [ ] TXXX Prabha tries the milestone on the Pi (server) and the Windows laptop (counter)
+- [ ] TXXX Local checks pass in `server/`: ruff check, ruff format --check, mypy,
+      makemigrations --check, pytest; shellcheck for `deploy/*.sh`
+- [ ] TXXX `uv lock --check` passes; any package imported at runtime is a direct dependency
+- [ ] TXXX Self-review the diff against the constitution rules in `.coderabbit.yaml`
+      `path_instructions` (money in paise, immutable bills, offline billing, business scoping,
+      audit records, gettext strings, tests)
+- [ ] TXXX Split into PRs if over ~60 reviewable files (never over 100), as the plan says
+- [ ] TXXX `python3 .github/scripts/pre_pr_check.py --title ... --body-file ...` passes
+- [ ] TXXX After CodeRabbit's single review: fix major/critical points and bugs in one push,
+      comment `@coderabbitai review` once, carry minor points to the next milestone's tasks
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

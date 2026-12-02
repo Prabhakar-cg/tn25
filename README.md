@@ -76,4 +76,5 @@ not-found page, and `http://127.0.0.1:8765/healthz` shows that the counter is ru
 
 Feature branch → pull request into `develop` → release pull request into `main`. PR titles follow
 [Conventional Commits](https://www.conventionalcommits.org/) and every PR links its spec. CI,
-security checks, SonarCloud and CodeRabbit must pass before merging.
+security checks and SonarCloud must pass before merging; CodeRabbit reviews each PR and its major
+findings are fixed. Run `python3 .github/scripts/pre_pr_check.py --help` before opening a PR.
