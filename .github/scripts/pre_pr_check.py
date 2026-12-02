@@ -17,7 +17,7 @@ Usage (from the repository root):
     python3 .github/scripts/pre_pr_check.py ... --run-checks   # also ruff, mypy, pytest
 
 Exit code 0 means ready to open; 1 means fix the listed problems first.
-Only the standard library is used, so it runs anywhere Python 3.10+ does.
+Only the standard library is used, so it runs on Python 3.11+ (tomllib); the project uses 3.12.
 """
 
 # Runs fixed git, uv and shellcheck commands on the developer's own checkout.
@@ -26,7 +26,6 @@ Only the standard library is used, so it runs anywhere Python 3.10+ does.
 from __future__ import annotations
 
 import argparse
-import fnmatch
 import re
 import shutil
 import subprocess
@@ -131,6 +130,23 @@ def coderabbit_excludes() -> list[str]:
     return re.findall(r'^\s*-\s*"!([^"]+)"', cfg.read_text(encoding="utf-8"), flags=re.M)
 
 
+def glob_to_regex(pattern: str) -> re.Pattern[str]:
+    """Translate a CodeRabbit (minimatch) path glob; "**/" also matches zero folders."""
+    out, i = "", 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out, i = out + "(?:.*/)?", i + 3
+        elif pattern.startswith("**", i):
+            out, i = out + ".*", i + 2
+        elif pattern[i] == "*":
+            out, i = out + "[^/]*", i + 1
+        elif pattern[i] == "?":
+            out, i = out + "[^/]", i + 1
+        else:
+            out, i = out + re.escape(pattern[i]), i + 1
+    return re.compile(out + r"\Z")
+
+
 def check_size(r: Report, base: str) -> None:
     try:
         git("fetch", "--quiet", "origin", base)
@@ -138,12 +154,12 @@ def check_size(r: Report, base: str) -> None:
     except subprocess.CalledProcessError as exc:
         r.warn(f"could not diff against origin/{base}: {exc.stderr.strip()}")
         return
-    excludes = coderabbit_excludes()
-    reviewable = [f for f in files if not any(fnmatch.fnmatch(f, p) for p in excludes)]
+    excludes = [glob_to_regex(p) for p in coderabbit_excludes()]
+    reviewable = [f for f in files if not any(p.match(f) for p in excludes)]
     n = len(reviewable)
     msg = f"{n} reviewable files ({len(files)} changed) against {base}"
-    if n > CODERABBIT_FILE_LIMIT:
-        r.fail(f"{msg}: over CodeRabbit's {CODERABBIT_FILE_LIMIT}-file limit, split the PR")
+    if n >= CODERABBIT_FILE_LIMIT:
+        r.fail(f"{msg}: must stay under {CODERABBIT_FILE_LIMIT} (CodeRabbit's limit), split the PR")
     elif n > WARN_FILES:
         r.warn(f"{msg}: large; review rounds grow with size, consider splitting")
     else:

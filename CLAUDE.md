@@ -28,9 +28,11 @@ Why: see `specs/lessons/ci-2026-12.md`. The short version:
 3. **Check locally**, from the repository root, with the exact title and description:
 
    ```bash
-   python3 .github/scripts/pre_pr_check.py --title "feat(counter): ..." --body-file /tmp/pr.md \
-       [--label no-spec] [--run-checks]
+   python3 .github/scripts/pre_pr_check.py --title "feat(counter): ..." --body-file /tmp/pr.md
    ```
+
+   Add `--label no-spec` when the PR has no spec, and `--run-checks` to also run ruff, mypy,
+   migrations, pytest and shellcheck. It needs Python 3.11 or later.
 
    It checks the Conventional Commit title (types: feat fix docs test refactor perf build ci
    chore revert), a `specs/NNN-*` link or the `no-spec` label, filled-in "What changed" and
