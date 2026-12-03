@@ -40,9 +40,12 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument("--port", type=int, default=9100)
-        # Every address by default: the counter is another PC on the network. Use --host
-        # 127.0.0.1 when the counter runs on this same machine.
-        parser.add_argument("--host", default="0.0.0.0")  # noqa: S104 - reachable from the counter PC
+        parser.add_argument(
+            "--host",
+            default="0.0.0.0",  # noqa: S104 - the counter is usually another PC on the network
+            help="Address to listen on. Use 127.0.0.1 when the counter runs on this machine; "
+            "otherwise run it only on a trusted network, and stop it after the trial",
+        )
         parser.add_argument("--out", default="fake-printer", help="Folder for the prints")
         parser.add_argument("--width", type=int, choices=[58, 80], default=80)
 

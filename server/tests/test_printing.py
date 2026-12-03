@@ -62,6 +62,13 @@ class Printer:
             seen = len(self.jobs)
             time.sleep(0.3)
 
+    def wait_for(self, count: int) -> None:
+        """Wait until ``count`` jobs have arrived; fail clearly if they do not."""
+        deadline = time.monotonic() + 5
+        while len(self.jobs) < count:
+            assert time.monotonic() < deadline, f"{len(self.jobs)} of {count} jobs arrived"
+            time.sleep(0.05)
+
     def close(self) -> None:
         self.settle()
         self.server.shutdown()
@@ -382,7 +389,8 @@ def test_cancel_prints_cancelled_and_cash_for_a_table_opens_the_drawer(client, o
         )
         assert "queued=1" in response["Location"]
         run_queue()
-        assert "CANCELLED" in fake.text()
+        fake.wait_for(2)  # the paid bill, then its cancelled copy
+        assert "CANCELLED" in fake.text(1)
         client.post(f"/counter/tables/{on_shift['t1'].pk}/open/")
         add(client, "5")
         hx(client, "/counter/bill/print-table/", shown(client))
