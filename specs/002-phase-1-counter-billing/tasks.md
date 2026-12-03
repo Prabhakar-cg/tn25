@@ -384,8 +384,8 @@ then US6 (cash out, shift close, close day, pause), each merged before the next 
 - [x] T430 Trial scenario automated (`tests/test_control.py`, ending with everything pushed
   to the server); T400 in `tests/test_outbox_order.py`; speed test covers discount and cancel
   with the owner PIN, finding a bill and the shift pages with 100,000 bills (slowest 139 ms)
-- [ ] T431 Try M4 with Prabha on the Pi and laptop (see Done when); fix what comes up
-- [ ] T432 Local checks (ruff, mypy, makemigrations --check, pytest), self-review against
+- [x] T431 Try M4 with Prabha on the Pi and laptop (see Done when); fix what comes up
+- [x] T432 Local checks (ruff, mypy, makemigrations --check, pytest), self-review against
   `.coderabbit.yaml`, `pre_pr_check.py`; open the PR after Prabha's OK
 
 ## M5 — Real printers (US7)
