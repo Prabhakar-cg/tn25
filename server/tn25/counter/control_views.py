@@ -23,8 +23,16 @@ from tn25.billing.control import ControlError
 from tn25.billing.models import Bill, CreditNote, Shift
 from tn25.core.money import rupees_to_paise
 from tn25.counter import cashier as desks
-from tn25.counter.billing_views import SESSION_REPRINT, _order, _render_panel, _same_order
+from tn25.counter.billing_views import (
+    SESSION_REPRINT,
+    _order,
+    _render_panel,
+    _same_order,
+    queue_bill,
+)
 from tn25.counter.cashier import Desk, cashier_view
+from tn25.printing import queue as print_queue
+from tn25.printing.models import PrintJob
 
 MOST = 10**12  # paise (₹1,000 crore): more than any typed amount should be
 
@@ -139,6 +147,8 @@ def _bill_page(request: HttpRequest, desk: Desk, bill: Bill, **extra: Any) -> Ht
         "credit_notes": list(bill.credit_notes.all()),
         "printing": _printing(request, desk),
         "credit_printing": _credit(desk, request.GET.get("credit")),
+        "queued": request.GET.get("queued") == "1",
+        "job": print_queue.latest([bill.pk]).get(bill.pk),
         **extra,
     }
     return render(request, "counter/bill.html", context)
@@ -182,6 +192,8 @@ def cancel(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
     except ControlError as exc:
         return _bill_page(request, desk, found, error=str(exc))
     query = f"?print={found.pk}&cancelled=1"
+    if queue_bill(desk, found) is not None:
+        query = "?queued=1&cancelled=1"
     if done.reopened:
         query += "&reopened=1"
     return redirect(reverse("counter-bill", args=[found.pk]) + query)
@@ -211,6 +223,10 @@ def reprint(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
         after={"number": found.number, "cashier": str(desk.cashier.pk) if desk.cashier else ""},
         reason=reason,
     )
+    if not desk.page_bill:
+        request.session[SESSION_REPRINT] = allowed[:-1]  # the copy goes to the printer now
+        queue_bill(desk, found)
+        return redirect(reverse("counter-bill", args=[found.pk]) + "?queued=1")
     return redirect(reverse("counter-bill", args=[found.pk]) + f"?print={found.pk}")
 
 
@@ -241,7 +257,9 @@ def credit(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
         )
     except ControlError as exc:
         return _bill_page(request, desk, found, error=str(exc))
-    return redirect(reverse("counter-bill", args=[found.pk]) + f"?credit={note.pk}")
+    queued = print_queue.enqueue("bill", PrintJob.Kind.CREDIT_NOTE, note.pk)
+    suffix = "&queued=1" if queued is not None else ""
+    return redirect(reverse("counter-bill", args=[found.pk]) + f"?credit={note.pk}{suffix}")
 
 
 @xframe_options_sameorigin  # printed from a hidden frame

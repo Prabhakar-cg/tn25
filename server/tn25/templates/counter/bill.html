@@ -15,7 +15,9 @@
   </div>
   {% if missing %}<p class="alert bad" role="alert">{% blocktranslate with text=missing %}No bill {{ text }} on this counter.{% endblocktranslate %}</p>{% endif %}
   {% if error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
-  {% if request.GET.cancelled %}<p class="alert good" role="status">{% if request.GET.reopened %}{% blocktranslate with table=bill.table_name %}Bill cancelled. {{ table }} is back to ordering: add items and print a new bill.{% endblocktranslate %}{% else %}{% translate "Bill cancelled. A CANCELLED copy is printing." %}{% endif %}</p>{% endif %}
+  {% if request.GET.cancelled %}<p class="alert good" role="status">{% if request.GET.reopened %}{% blocktranslate with table=bill.table_name %}Bill cancelled. {{ table }} is back to ordering: add items and print a new bill.{% endblocktranslate %}{% else %}{% if desk.page_bill %}{% translate "Bill cancelled. A CANCELLED copy is printing." %}{% else %}{% translate "Bill cancelled. A CANCELLED copy is sent to the printer." %}{% endif %}{% endif %}</p>{% endif %}
+  {% if queued %}<p class="alert good" role="status">{% translate "Sent to the printer." %}</p>{% endif %}
+  {% if job.status == "failed" %}<form method="post" action="{% url 'counter-print-retry' job.pk %}" class="alert bad print-failed" role="alert">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}"><span><strong>{% translate "Not printed" %}</strong> · {{ job.error }}</span><button class="small">{% translate "Retry" %}</button></form>{% endif %}
   {% if credit_printing %}<p class="alert good" role="status">{% blocktranslate with number=credit_printing.number total=credit_printing.total|inr %}Credit note {{ number }} issued. Give back {{ total }} in cash.{% endblocktranslate %}</p>{% endif %}
   {% if bill %}
   <div class="bill-grid">
@@ -36,11 +38,12 @@
         </tfoot>
       </table>
       {% if cancel %}<p class="pad muted">{% blocktranslate with who=cancel.approved_by.name when=cancel.created_at|date:"d M, H:i" reason=cancel.reason %}Cancelled by {{ who }} at {{ when }}: {{ reason }}{% endblocktranslate %}{% if cancel.refund %} · {% blocktranslate with refund=cancel.refund|inr %}{{ refund }} given back{% endblocktranslate %}{% endif %}</p>{% endif %}
-      {% for note in credit_notes %}<p class="pad muted">{% blocktranslate with number=note.number total=note.total|inr reason=note.reason %}Credit note {{ number }}: {{ total }} refunded ({{ reason }}){% endblocktranslate %} <a class="link-btn" href="{% url 'counter-bill' bill.pk %}?credit={{ note.pk }}">{% translate "Print again" %}</a></p>{% endfor %}
+      {% for note in credit_notes %}<p class="pad muted">{% blocktranslate with number=note.number total=note.total|inr reason=note.reason %}Credit note {{ number }}: {{ total }} refunded ({{ reason }}){% endblocktranslate %} {% if desk.page_bill %}<a class="link-btn" href="{% url 'counter-bill' bill.pk %}?credit={{ note.pk }}">{% translate "Print again" %}</a>{% else %}<form method="post" action="{% url 'counter-print-again' note.pk %}" class="inline-form">{% csrf_token %}<input type="hidden" name="kind" value="credit"><button class="link-btn">{% translate "Print again" %}</button></form>{% endif %}</p>{% endfor %}
     </section>
     <aside class="bill-actions">
       {% if this_shift %}
-      <a class="ghost button block" href="{% url 'counter-bill' bill.pk %}?print={{ bill.pk }}">{% translate "Print again (DUPLICATE)" %}</a>
+      {% if desk.page_bill %}<a class="ghost button block" href="{% url 'counter-bill' bill.pk %}?print={{ bill.pk }}">{% translate "Print again (DUPLICATE)" %}</a>
+      {% else %}<form method="post" action="{% url 'counter-print-again' bill.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}?queued=1"><button class="ghost block">{% translate "Print again (DUPLICATE)" %}</button></form>{% endif %}
       {% else %}
       <details class="card action-card">
         <summary>{% translate "Print again" %}</summary>
@@ -85,6 +88,6 @@
   </div>
   {% endif %}
 </main>
-{% if printing %}<iframe class="print-frame" title="{% translate 'Bill to print' %}" src="{% url 'counter-bill-print' printing.pk %}?auto=1"></iframe>{% endif %}
-{% if credit_printing %}<iframe class="print-frame" title="{% translate 'Credit note to print' %}" src="{% url 'counter-credit-print' credit_printing.pk %}?auto=1"></iframe>{% endif %}
+{% if printing and desk.page_bill %}<iframe class="print-frame" title="{% translate 'Bill to print' %}" src="{% url 'counter-bill-print' printing.pk %}?auto=1"></iframe>{% endif %}
+{% if credit_printing and desk.page_bill %}<iframe class="print-frame" title="{% translate 'Credit note to print' %}" src="{% url 'counter-credit-print' credit_printing.pk %}?auto=1"></iframe>{% endif %}
 {% endblock %}

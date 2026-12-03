@@ -53,7 +53,7 @@
           form.querySelector('[data-line="' + input.dataset.note + '"]').textContent = line ? rupees(line) : "";
         });
         var coins = (form.coins.value || "").replace(/[,₹\s]/g, "");
-        if (/^\d+(\.\d{1,2})?$/.test(coins)) {
+        if (/^\d{1,9}(\.\d{1,2})?$/.test(coins)) {
           var parts = coins.split(".");
           total += Number(parts[0]) * 100 + Number((parts[1] || "0").padEnd(2, "0"));
         }

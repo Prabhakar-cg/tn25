@@ -31,12 +31,14 @@
     {% if change %}<p class="change-label">{% translate "Give change" %}</p><p class="change">{{ change|inr }}</p>
     {% else %}<p class="change">{{ printed.total|inr }}</p>{% endif %}
     <div class="done-actions">
-      <button type="button" class="ghost" onclick="tn25Print()">{% translate "Print again" %}</button>
+      {% if desk.page_bill %}<button type="button" class="ghost" onclick="tn25Print()">{% translate "Print again" %}</button>
+      {% else %}<button type="button" class="ghost" hx-post="{% url 'counter-print-again' printed.pk %}" hx-swap="innerHTML">{% translate "Print again" %}</button>{% endif %}
       <button type="button" class="primary" onclick="tn25Next()" id="next-bill">{% translate "Next bill" %} <kbd>Enter</kbd></button>
     </div>
   </div>
 </div>
-<iframe id="print-frame" class="print-frame" title="{% translate 'Bill to print' %}" src="{% url 'counter-bill-print' printed.pk %}?auto=1{% if reprint %}&amp;reprint=1{% endif %}{% if kot %}&amp;kot={{ kot.pk }}{% endif %}" data-reprint="{% url 'counter-bill-print' printed.pk %}?auto=1&amp;reprint=1"></iframe>
+{% if desk.page_bill %}<iframe id="print-frame" class="print-frame" title="{% translate 'Bill to print' %}" src="{% url 'counter-bill-print' printed.pk %}?auto=1{% if reprint %}&amp;reprint=1{% endif %}{% if kot and desk.page_kitchen %}&amp;kot={{ kot.pk }}{% endif %}" data-reprint="{% url 'counter-bill-print' printed.pk %}?auto=1&amp;reprint=1"></iframe>
+{% elif kot and desk.page_kitchen %}<iframe class="print-frame" title="{% translate 'Kitchen ticket to print' %}" src="{% url 'counter-kitchen-print' kot.pk %}?auto=1"></iframe>{% endif %}
 {% endif %}
 <script>
   function tn25Print() {

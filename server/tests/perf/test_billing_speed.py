@@ -21,6 +21,8 @@ from tn25.billing.models import Bill, BillLine, NumberSeries, Order, Payment, Sh
 from tn25.business.models import Counter, Staff
 from tn25.counter.models import CounterConfig
 from tn25.menu.models import Category, MenuItem
+from tn25.printing import queue as print_queue
+from tn25.printing.models import PrinterProfile
 from tn25.seating.models import Area, Table
 
 pytestmark = [pytest.mark.django_db, pytest.mark.slow]
@@ -235,6 +237,19 @@ def test_billing_actions_stay_fast_with_a_year_of_bills(client, business):
         results["cancel bill with owner PIN"] = timed(cancel)
         results["find a bill by number"] = timed(find)
         results["shift and close-shift pages"] = timed(shift_pages)
+
+        # M5: with a thermal printer set up, paying only queues the print (the printer
+        # here is off), and Bills this shift shows the print status of each bill.
+        PrinterProfile.objects.create(
+            role="bill", connection="network", host="127.0.0.1", port=9, drawer=True
+        )
+        results["add and pay, thermal printer"] = timed(pay)
+        print_queue.run()  # every print fails: the printer is off
+
+        def bills_list():
+            assert client.get("/counter/bills/").status_code == 200
+
+        results["bills this shift with print status"] = timed(bills_list)
     report = []
     for name, runs in results.items():
         report.append(

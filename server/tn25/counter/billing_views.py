@@ -47,6 +47,8 @@ from tn25.counter.cashier import Desk, cashier_view
 from tn25.counter.models import CounterConfig
 from tn25.counter.views import counter_view
 from tn25.menu.models import Category, MenuItem, Variant
+from tn25.printing import queue as print_queue
+from tn25.printing.models import PrintJob
 from tn25.seating.models import Table
 
 SESSION_ORDER = "order_id"
@@ -612,6 +614,8 @@ def pay(request: HttpRequest, desk: Desk) -> HttpResponse:
         return _render_panel(request, desk, error=str(exc))
     request.session.pop(SESSION_ORDER, None)
     request.session.pop(SESSION_TYPE, None)  # each new order starts as General
+    queue_bill(desk, issued.bill, drawer=True)
+    queue_kitchen(desk, issued.ticket)
     return _done("counter-billing", issued.bill, issued.change, issued.ticket)
 
 
@@ -693,6 +697,7 @@ def send(request: HttpRequest, desk: Desk) -> HttpResponse:
         ticket = kitchen.send_to_kitchen(order, desk.cashier)
     except KitchenError as exc:
         return _render_panel(request, desk, error=str(exc))
+    queue_kitchen(desk, ticket)
     return _done("counter-tables", ticket=ticket)
 
 
@@ -717,6 +722,8 @@ def print_table_bill(request: HttpRequest, desk: Desk) -> HttpResponse:
         issued = issue_bill(order, desk.shift, desk.cashier, expected_total=expected, pay=False)
     except BillingError as exc:
         return _render_panel(request, desk, error=str(exc))
+    queue_bill(desk, issued.bill)
+    queue_kitchen(desk, issued.ticket)
     return _done("counter-tables", issued.bill, ticket=issued.ticket)
 
 
@@ -735,6 +742,8 @@ def table_cash(request: HttpRequest, desk: Desk) -> HttpResponse:
     except BillingError as exc:
         return _render_panel(request, desk, error=str(exc))
     request.session.pop(SESSION_TABLE, None)
+    if not desk.page_bill:
+        print_queue.enqueue("bill", PrintJob.Kind.DRAWER, paid.bill.pk, drawer=True)
     return _done("counter-tables", paid.bill, paid.change, paid=True)
 
 
@@ -767,7 +776,10 @@ def remove_sent(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
         )
     except KitchenError as exc:
         return _render_panel(request, desk, error=str(exc))
-    return _render_panel(request, desk, kot=ticket if desk.counter.prints_kitchen else None)
+    if not desk.counter.prints_kitchen:
+        return _render_panel(request, desk)
+    queue_kitchen(desk, ticket)
+    return _render_panel(request, desk, kot=ticket)
 
 
 @require_POST
@@ -882,22 +894,7 @@ def bill_print(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
     bill = get_object_or_404(Bill, pk=pk, counter=desk.counter)
     if not reprint_allowed(request, desk, bill):
         return HttpResponse(_("Bills from earlier shifts are reprinted with the owner PIN."))
-    # The first print of a bill is recorded as bill.printed; every later request for it,
-    # including a refresh of the billing screen, is a reprint and recorded as one.
-    printed_before = AuditEvent.objects.filter(
-        business_id=desk.business.pk,
-        action__in=("bill.printed", "bill.reprinted"),
-        object_type=Bill._meta.label,
-        object_id=str(bill.pk),
-    ).exists()
-    audit.record(
-        desk.business.pk,
-        "bill.reprinted" if printed_before else "bill.printed",
-        bill,
-        staff=desk.cashier,
-        counter=desk.counter,
-        after={"number": bill.number},
-    )
+    printed_before = note_print(desk, bill)
     return render(
         request,
         "counter/bill_print.html",
@@ -925,6 +922,49 @@ def bill_print(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
             "auto": request.GET.get("auto") == "1",
         },
     )
+
+
+def note_print(desk: Desk, bill: Bill) -> bool:
+    """Record a print of ``bill`` in the audit log. Returns True when it is a reprint.
+
+    The first print of a bill is recorded as bill.printed; every later one, including a
+    refresh of the billing screen, is a reprint and recorded as one.
+    """
+    printed_before = AuditEvent.objects.filter(
+        business_id=desk.business.pk,
+        action__in=("bill.printed", "bill.reprinted"),
+        object_type=Bill._meta.label,
+        object_id=str(bill.pk),
+    ).exists()
+    audit.record(
+        desk.business.pk,
+        "bill.reprinted" if printed_before else "bill.printed",
+        bill,
+        staff=desk.cashier,
+        counter=desk.counter,
+        after={"number": bill.number},
+    )
+    return printed_before
+
+
+def queue_bill(desk: Desk, bill: Bill, *, drawer: bool = False) -> PrintJob | None:
+    """Send ``bill`` to the thermal bill printer; None when bills print from the window.
+
+    A cancelled bill prints CANCELLED, any other bill printed before prints DUPLICATE.
+    """
+    if desk.page_bill:
+        return None
+    printed_before = note_print(desk, bill)
+    copy = "duplicate" if printed_before else ""
+    return print_queue.bill(bill, drawer=drawer and not printed_before, copy=copy)
+
+
+def queue_kitchen(desk: Desk, ticket: KitchenTicket | None) -> PrintJob | None:
+    """Send a kitchen ticket to its thermal printer; None when it prints from the window,
+    or when this counter does not print kitchen tickets (the order is still marked sent)."""
+    if ticket is None or not desk.counter.prints_kitchen or desk.page_kitchen:
+        return None
+    return print_queue.kitchen(ticket)
 
 
 def reprint_allowed(request: HttpRequest, desk: Desk, found: Bill) -> bool:
@@ -969,8 +1009,12 @@ def recent(request: HttpRequest, desk: Desk) -> HttpResponse:
         .prefetch_related("payments")
         .order_by("-sequence")[:50]
     )
+    jobs = {} if desk.page_bill else print_queue.latest(bill.pk for bill in bills)
+    rows = [{"bill": bill, "job": jobs.get(bill.pk)} for bill in bills]
     return render(
-        request, "counter/recent.html", {"desk": desk, "bills": bills, "config": desk.config}
+        request,
+        "counter/recent.html",
+        {"desk": desk, "bills": bills, "rows": rows, "config": desk.config},
     )
 
 

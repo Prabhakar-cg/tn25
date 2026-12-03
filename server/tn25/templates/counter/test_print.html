@@ -1,0 +1,24 @@
+{% load i18n tn25 %}<!DOCTYPE html>
+<html lang="{{ LANGUAGE_CODE|default:'en' }}">
+<head>
+<meta charset="utf-8">
+<title>{% translate "Test print" %}</title>
+{% include "counter/_print_style.html" %}
+</head>
+<body>
+  <h1>{{ desk.business.name }}</h1>
+  <div class="center pre">{{ desk.business.address }}</div>
+  <hr>
+  <div class="stamp">{% translate "TEST PRINT" %}</div>
+  <div class="center">{% blocktranslate %}Page mode · {{ width }} mm{% endblocktranslate %}</div>
+  <hr>
+  <table>
+    <tr><td>{% translate "Masala Dosa" %}</td><td class="num">2 &times; ₹60.00</td></tr>
+    <tr><td>{% translate "Filter Coffee" %}</td><td class="num">1 &times; ₹25.00</td></tr>
+    <tr><td>தோசை</td><td class="num">1 &times; ₹50.00</td></tr>
+    <tr class="grand"><td>{% translate "TOTAL" %}</td><td class="num">₹204.76</td></tr>
+  </table>
+  <hr>
+  {% include "counter/_autoprint.html" %}
+</body>
+</html>

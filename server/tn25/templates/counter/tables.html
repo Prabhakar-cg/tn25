@@ -52,9 +52,10 @@
     </div>
   </div>
 </div>
-{% if printed %}
-<iframe class="print-frame" title="{% translate 'Bill to print' %}" src="{% url 'counter-bill-print' printed.pk %}?auto=1{% if kot %}&amp;kot={{ kot.pk }}{% endif %}"></iframe>
-{% elif kot and desk.counter.prints_kitchen %}
+{% if printed and desk.page_bill %}
+<iframe class="print-frame" title="{% translate 'Bill to print' %}" src="{% url 'counter-bill-print' printed.pk %}?auto=1{% if kot and desk.page_kitchen %}&amp;kot={{ kot.pk }}{% endif %}"></iframe>
+{% endif %}
+{% if kot and desk.counter.prints_kitchen and desk.page_kitchen and not desk.page_bill or kot and desk.counter.prints_kitchen and desk.page_kitchen and not printed %}
 <iframe class="print-frame" title="{% translate 'Kitchen ticket to print' %}" src="{% url 'counter-kitchen-print' kot.pk %}?auto=1"></iframe>
 {% endif %}
 {% endif %}

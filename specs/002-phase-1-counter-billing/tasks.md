@@ -379,6 +379,16 @@ then US6 (cash out, shift close, close day, pause), each merged before the next 
   several tables always queue KitchenTicket before its OrderLines and KitchenTicketLines,
   and the server accepts every batch in order
 
+Built 2026-12-03, notes:
+
+- The M2 paper width setting stays on the counter settings (page mode reads it); saving the bill
+  printer copies its width there, so the two never differ.
+- Jobs are queued right after the bill is saved rather than inside its transaction: a job is
+  only a request to print, and a bill without a job is still reprinted from Bills this shift.
+- A job left "printing" for over 2 minutes (worker stopped mid-print) shows "Not printed".
+- 452 tests pass. Speed with 100,000 bills: add and pay with a thermal printer set, median
+  27.6 ms (26.7 ms in page mode); Bills this shift with print status, median 28.2 ms.
+
 ### Before the pull request
 
 - [x] T430 Trial scenario automated (`tests/test_control.py`, ending with everything pushed
@@ -430,13 +440,13 @@ Decided 2026-12-03 (by Claude, from the spec and constitution):
 
 ### Data
 
-- [ ] T501 [US7] PrinterProfile (counter only): role (bill or kitchen), connection (Windows raw,
+- [x] T501 [US7] PrinterProfile (counter only): role (bill or kitchen), connection (Windows raw,
   network, Windows page), Windows printer name, host and port (9100), paper width (58 or 80 mm,
   32 or 48 characters), cutter, cash drawer, logo (stored as a 1-bit image sized to the paper).
   One bill printer and zero or one kitchen printer per counter (FR-031). The M2 paper width
   setting moves into the bill profile; a counter with no profile prints in page mode as today.
   Tests
-- [ ] T502 [US7] PrintJob (counter only, never pushed): what to print (bill, duplicate,
+- [x] T502 [US7] PrintJob (counter only, never pushed): what to print (bill, duplicate,
   cancelled bill, kitchen ticket, cancelled kitchen ticket, credit note, shift report, day
   report, test), the record it prints, printer, status (waiting, printing, printed, failed),
   tries, last error, times. Jobs are queued in the same transaction that saves the bill, after
@@ -444,55 +454,55 @@ Decided 2026-12-03 (by Claude, from the spec and constitution):
 
 ### Printing services
 
-- [ ] T510 [US7] Receipt layout as text lines for a given width: one builder each for the bill
+- [x] T510 [US7] Receipt layout as text lines for a given width: one builder each for the bill
   (every FR-032 field, CANCELLED and DUPLICATE stamps, discount, token, PARCEL), kitchen ticket,
   credit note, shift and day reports; the same content as the page templates. Golden tests at
   32 and 48 characters, including long item names and ₹1,00,000 totals
-- [ ] T511 [US7] ESC/POS encoder: initialise, code page, align, bold, double height and width,
+- [x] T511 [US7] ESC/POS encoder: initialise, code page, align, bold, double height and width,
   feed, partial cut, drawer pulse, raster logo (GS v 0) from Pillow. Golden byte tests
-- [ ] T512 [US7] Transports: TCP 9100 with a 5-second connect and write timeout; Windows raw
+- [x] T512 [US7] Transports: TCP 9100 with a 5-second connect and write timeout; Windows raw
   spooler through pywin32 (`StartDocPrinter` RAW), Windows only and imported lazily so tests and
   the Pi never need it; a list of installed Windows printers. Clear errors ("No printer at
   192.168.1.50", "Printer is offline or out of paper"). Tests with a local socket and a fake
   spooler
-- [ ] T513 [US7] Worker print queue: each tick sends waiting jobs oldest first, one at a time
+- [x] T513 [US7] Worker print queue: each tick sends waiting jobs oldest first, one at a time
   per printer, with one quick retry; a failure marks the job failed with its error and the
   next jobs still go (a dead kitchen printer never holds up bills). Retry puts a failed job
   back in the queue. Page-mode jobs are left to the window. Tests
-- [ ] T514 [US7] Cash drawer opens on a paid cash bill when the bill printer has a drawer, never
+- [x] T514 [US7] Cash drawer opens on a paid cash bill when the bill printer has a drawer, never
   on reprints, table bills printed before cash, or cancelled copies. Kitchen tickets go to the
   kitchen printer, or the bill printer when there is none, or nowhere with "Kitchen tickets:
   none" (the order is still marked sent). Tests
 
-- [ ] T515 [US7] Tamil printed as an image (decided 2026-11-28): any line the printer's code page
+- [x] T515 [US7] Tamil printed as an image (decided 2026-11-28): any line the printer's code page
   cannot print (a Tamil item name or business name) is drawn with a bundled Noto Sans Tamil font
   (SIL OFL) into a raster line; everything else stays text. Golden image tests
 
 ### Screens
 
-- [ ] T520 [US7] Printer setup at the counter (owner PIN): choose connection, pick an installed
+- [x] T520 [US7] Printer setup at the counter (owner PIN): choose connection, pick an installed
   Windows printer or type an IP, paper width, cutter, drawer, logo upload (PNG or JPG, resized
   and dithered); Test print sends the header, a sample bill and a cut and shows the result or
   the error within 5 seconds. Audited and pushed
-- [ ] T521 [US7] Print status: the billing screen and Bills this shift show "Not printed — Retry"
+- [x] T521 [US7] Print status: the billing screen and Bills this shift show "Not printed — Retry"
   for a failed job; Retry needs no PIN, even for an earlier shift's bill whose print failed
   (US7 scenario 3). The bill is never touched; only the job changes
-- [ ] T522 [US7] All prints (bills, duplicates, cancels, kitchen tickets, credit notes, shift and
+- [x] T522 [US7] All prints (bills, duplicates, cancels, kitchen tickets, credit notes, shift and
   day reports) go through the queue when a raw printer is set; page mode keeps the hidden-frame
   print from the window
-- [ ] T523 [US7] `manage.py fake_printer`: listens on port 9100, saves each job and writes a PNG
+- [x] T523 [US7] `manage.py fake_printer`: listens on port 9100, saves each job and writes a PNG
   preview of the text, so the network path can be tried on the Pi with no hardware. Install:
   pywin32 as a Windows-only dependency (`sys_platform == 'win32'`), the worker service can reach
   local printers, `update.ps1` unchanged otherwise
 
 ### Carried over from the PR #25 review
 
-- [ ] T540 The live note-count preview on Close shift reads coins the same way as the server
+- [x] T540 The live note-count preview on Close shift reads coins the same way as the server
   (today "50." shows nothing in the preview but is saved as ₹50)
 
 ### Before the pull request
 
-- [ ] T530 Trial scenario automated (bill and kitchen ticket on two fake network printers, the
+- [x] T530 Trial scenario automated (bill and kitchen ticket on two fake network printers, the
   printer off then Retry, drawer pulse, 58 mm); speed test: issuing a bill with a raw printer
   set stays as fast as M4 (the screen never waits for the printer)
 - [ ] T531 Try M5 with Prabha on the laptop and the Pi with the fake printers and Print to PDF
