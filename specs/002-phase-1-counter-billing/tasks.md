@@ -512,4 +512,103 @@ Decided 2026-12-03 (by Claude, from the spec and constitution):
 
 ## M6 — Dashboard (US8)
 
-Tasks written when M5 is merged.
+**Goal**: the owner opens the owner pages on a phone or laptop and sees today's sales as the
+counters sync them, knows how fresh the figures are, checks every sensitive action in one
+audit list, and downloads bills and a GST summary for the accountant. Owner setup gets a CSV
+menu import and a polish pass, ready for a first real hotel.
+
+**Done when**: on the Pi, after 20 bills on the laptop (with a discount, a cancel, a credit note,
+a cash out and a shift closed ₹50 short), the dashboard on Prabha's phone shows today's total,
+bill count, average bill, sales by hour, top 10 items, cancellations and discounts with who
+approved them, and shift cash differences, and the total matches the counter's shift and day
+reports to the paisa (SC-003). With the laptop's network off, the dashboard says when each
+counter last synced; when it is back, the figures catch up within about 10 s of the next push.
+A CSV of bills and a GST summary by rate for a date range open correctly in Excel and agree with
+the dashboard. A 50-item menu is imported from a CSV in one go.
+
+**Not in M6**: the morning insight, charts beyond today and comparisons with past weeks
+(phase 4), predictions (phase 5), several outlets side by side (phase 6), Tally or GSTR-1 JSON
+export (later, on request), accountant logins (phase 4).
+
+**Delivery**: two PRs into `develop` to stay well under 60 files. PR A is the dashboard and the
+audit list (T601–T622). PR B is the exports, CSV menu import and polish (T630–T652).
+
+Decided 2026-12-03 (by Claude, from the spec and plan; Prabha can change any of these):
+
+- One report function for everything: the dashboard, the CSV GST summary and the counter's
+  shift and day reports all add up bills the same way (`billing.shifts` report rows, run over
+  synced rows on the server), so the figures cannot drift apart (SC-003).
+- "Today" is the business day (the day cut-off from M4), not the calendar day, so a bill at
+  12:30 am counts in the right day, as on the counter.
+- CSV exports stream straight from the request instead of going through Celery. A year of a
+  busy hotel (about 100,000 bills) streams in seconds, and the owner gets the file at once.
+  Celery stays for heavier work in phase 4.
+- Exports are UTF-8 with a byte-order mark, so Excel on Windows shows ₹ and Tamil item names
+  correctly. Money columns are rupees with two decimals, worked out from paise with integer
+  arithmetic.
+- The dashboard refreshes itself every 30 s while it is open (HTMX polling), with no websockets.
+
+### Dashboard (US8)
+
+- [ ] T601 [US8] Today's sales for the business, from synced bills: total, bills, average
+  bill, sales by hour, top 10 items by quantity and amount, payment by method (cash only in
+  phase 1), cancelled bills and credit notes with amounts, discounts with who approved them,
+  shift cash differences with reasons. Built on the shared report function. Tests that it
+  matches the counter's day report to the paisa, including a cancel, a credit note and a bill
+  after midnight before the cut-off
+- [ ] T602 [US8] Pick another day (yesterday, or a date), and pick one counter or all, so the
+  owner can look back without an export. Branch-ready: figures group by outlet and counter
+- [ ] T603 [US8] Freshness: each counter's last sync time ("Counter 1: synced 2 min ago"),
+  shown in amber after 10 minutes and red after an hour, with a note that figures may be behind
+  (US8 scenario 2). Revoked counters are left out
+- [ ] T604 [US8] The dashboard page: phone first (one column, large figures), refreshing every
+  30 s while open; the M2 "first look" on the owner home is replaced by it. Speed test with
+  100,000 bills: the page under 300 ms
+
+### Audit list (FR-037)
+
+- [ ] T610 [US8] Audit events with filters by date range, type (cancels, discounts, reprints,
+  removed sent items, cash differences, cash outs, price and printer changes, logins) and
+  counter: when, who did it, who approved it, the bill number, the reason, before and after in
+  words. Paged, newest first. Tests for each filter and for another business's events never
+  showing (RLS)
+- [ ] T611 [US8] Links between the audit list, the bill detail and the shift list, both ways
+
+### Before PR A
+
+- [ ] T620 Trial scenario automated (20 bills with every kind of event pushed, dashboard
+  figures equal the day report); speed test
+- [ ] T621 Try with Prabha on the Pi, laptop and phone (see Done when); fix what comes up
+- [ ] T622 Local checks, self-review against `.coderabbit.yaml`, `pre_pr_check.py`; open PR A
+  after Prabha's OK
+
+### Exports (FR-036)
+
+- [ ] T630 [US8] Bills CSV for a date range (and counter): one row per bill with number, date
+  and time, counter, type, table, items value, discount, taxable value, CGST, SGST, total,
+  payment, status (issued, cancelled), and one row per credit note as a negative. Streams;
+  UTF-8 with BOM. Tests including 31 March and 1 April (two financial years in one file)
+- [ ] T631 [US8] GST summary CSV for a date range by rate: taxable value, CGST, SGST, total tax,
+  with credit notes taken off and a totals row; agrees with the bills CSV and the dashboard
+  (SC-003). Composition-scheme businesses get turnover only. Tests
+- [ ] T632 [US8] Export page with quick ranges (today, yesterday, this month, last month, this
+  financial year) and an audit event for each download
+
+### Owner setup polish
+
+- [ ] T640 Menu import from CSV (category, name, code, price, GST rate, variants, parcel
+  charge): a preview of what will be added or changed with errors per row, then one save; the
+  owner's existing items are matched by code. A sample CSV to download. Tests with bad rows,
+  Tamil names and a 500-item file
+- [ ] T641 Owner pages polish from the M1–M5 trials: navigation on a phone, empty states, and
+  every list paged or searchable once it passes 50 rows
+
+### Before PR B
+
+- [ ] T650 Trial scenario automated (export a range that crosses 1 April and check the totals
+  against the dashboard; import a 50-item menu and see it on the counter after a sync)
+- [ ] T651 Try with Prabha: open both CSVs in Excel on the laptop, import a menu (see Done
+  when); fix what comes up
+- [ ] T652 Local checks, self-review, `pre_pr_check.py`; open PR B after Prabha's OK. Then
+  phase 1 is complete: SC-001 to SC-006 checked and recorded, and the M7 single-PC mode tasks
+  written
