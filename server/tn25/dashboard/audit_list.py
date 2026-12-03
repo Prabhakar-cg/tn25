@@ -90,7 +90,30 @@ MONEY = {
     "refund",
     "total",
 }
-HIDDEN = {"cashier"}  # shown as "who did it" instead
+HIDDEN = {"cashier"}
+
+# Names for the fields audit events record; any other field shows its own name.
+FIELDS = {
+    "amount": _("amount"),
+    "business_day": _("business day"),
+    "counted": _("counted"),
+    "difference": _("difference"),
+    "expected": _("expected"),
+    "kind": _("kind"),
+    "name": _("name"),
+    "number": _("number"),
+    "opening_cash": _("opening cash"),
+    "packing_charge": _("packing charge"),
+    "price": _("price"),
+    "quantity": _("quantity"),
+    "refund": _("refund"),
+    "removed": _("removed"),
+    "reopened": _("reopened"),
+    "role": _("printer"),
+    "table": _("table"),
+    "total": _("total"),
+    "value": _("value"),
+}  # shown as "who did it" instead
 
 
 @dataclass
@@ -225,12 +248,22 @@ def _bills(business: Business, page: list[AuditEvent]) -> dict[str, Bill]:
     ).select_related("bill")
     for note in notes:
         found[str(note.pk)] = note.bill
-    orders = by_type.get("billing.Order", set())
+    # A removed kitchen item is logged against its order line: find the bill through the order.
+    line_orders = {
+        str(pk): str(order)
+        for pk, order in OrderLine.objects.filter(
+            business=business, pk__in=by_type.get("billing.OrderLine", set())
+        ).values_list("pk", "order_id")
+    }
+    orders = by_type.get("billing.Order", set()) | set(line_orders.values())
+    latest: dict[str, Bill] = {}
     if orders:
         for bill in Bill.objects.filter(business=business, order_id__in=orders).order_by(
             "created_at"
         ):
-            found[str(bill.order_id)] = bill  # the latest bill of the order
+            latest[str(bill.order_id)] = bill  # the latest bill of the order
+    found.update(latest)
+    found.update({line: latest[order] for line, order in line_orders.items() if order in latest})
     return found
 
 
@@ -252,7 +285,7 @@ def describe(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     for key in [*before, *(k for k in after if k not in before)]:
         if key in HIDDEN:
             continue
-        name = key.replace("_", " ")
+        name = str(FIELDS.get(key, key.replace("_", " ")))
         old, new = before.get(key), after.get(key)
         if key in before and key in after:
             if old == new:

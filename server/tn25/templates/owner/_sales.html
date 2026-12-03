@@ -1,4 +1,4 @@
-{% load i18n tn25 %}<div id="sales" hx-get="{{ request.get_full_path }}" hx-trigger="every 30s" hx-swap="outerHTML">
+{% load i18n tn25 %}<div id="sales" hx-get="{{ request.path }}?day={{ sales.day|date:'Y-m-d' }}{% if picked %}&amp;counter={{ picked.pk }}{% endif %}" hx-trigger="every 30s" hx-swap="outerHTML">
 {% if sales.freshness %}
 <div class="fresh{% if sales.behind %} behind{% endif %}">
   {% for row in sales.freshness %}

@@ -522,7 +522,7 @@ a cash out and a shift closed ₹50 short), the dashboard on Prabha's phone show
 bill count, average bill, sales by hour, top 10 items, cancellations and discounts with who
 approved them, and shift cash differences, and the total matches the counter's shift and day
 reports to the paisa (SC-003). With the laptop's network off, the dashboard says when each
-counter last synced; when it is back, the figures catch up within about 10 s of the next push.
+counter last synced; when it is back, the figures catch up within about 30 s of the next push (the page refreshes every 30 s).
 A CSV of bills and a GST summary by rate for a date range open correctly in Excel and agree with
 the dashboard. A 50-item menu is imported from a CSV in one go.
 

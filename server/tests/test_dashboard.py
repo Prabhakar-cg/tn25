@@ -18,13 +18,14 @@ from django.utils import timezone
 from tn25.audit import log as audit
 from tn25.audit.models import AuditEvent
 from tn25.billing import shifts
-from tn25.billing.models import Bill, BillLine, Order, Shift
+from tn25.billing.models import Bill, BillLine, Order, OrderLine, Shift
 from tn25.business.models import Business, Counter, Outlet, Staff
 from tn25.core import rls
 from tn25.core.businessday import business_day
 from tn25.core.money import format_inr
 from tn25.counter.models import OutboxEntry
 from tn25.dashboard import audit_list, sales
+from tn25.menu.models import Category, MenuItem
 from tn25.sync.models import DeviceToken, digest
 
 from .test_control import OWNER_PIN, add, counter_mode, desk, discount, on_shift, pay  # noqa: F401
@@ -333,3 +334,32 @@ def test_audit_events_of_another_business_are_hidden_by_the_database(as_plain_ro
         filters = audit_list.Filters(start=timezone.localdate(), end=timezone.localdate())
         assert [e.reason for e in audit_list.events(a, filters)] == ["ours"]
         assert sales.day_sales(a, timezone.localdate()).report.bills == 0
+
+
+def test_a_removed_kitchen_item_links_to_its_bill(owner_client, business, two_counters):
+    t = two_counters
+    bill = _bill(business, t["a"], t["cashier"], t["sa"], 1, timezone.now(), t["day"])
+    food = Category.objects.create(business=business, name="Tiffin")
+    dosa = MenuItem.objects.create(business=business, category=food, name="Dosa", price=5000)
+    line = OrderLine.objects.create(business=business, order=bill.order, item=dosa, name="Dosa",
+                                    unit_price=5000, gst_rate_bp=500)  # fmt: skip
+    audit.record(business.pk, "kitchen.item_removed", line, counter=t["a"], reason="Burnt")
+    page = owner_client.get("/owner/audit/?type=removed").content.decode()
+    assert "Burnt" in page and f"/owner/bills/{bill.pk}/" in page
+
+
+def test_the_refresh_keeps_the_day_on_screen(owner_client, business):
+    day = business_day(timezone.now(), business.day_cutoff).isoformat()
+    page = owner_client.get("/owner/").content.decode()
+    assert f'hx-get="/owner/?day={day}"' in page  # a page left open past midnight keeps its day
+
+
+def test_an_open_shifts_audit_link_runs_to_today(owner_client, two_counters):
+    page = owner_client.get("/owner/shifts/").content.decode()
+    assert f"counter={two_counters['a'].pk}" in page and "&amp;end=" not in page
+
+
+def test_audit_field_names_are_translatable():
+    assert audit_list.describe({"opening_cash": 100}, {"opening_cash": 200}) == [
+        "opening cash: ₹1.00 → ₹2.00"
+    ]
