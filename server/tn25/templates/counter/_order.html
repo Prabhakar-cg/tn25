@@ -8,6 +8,7 @@
     </div>
     {% if rows %}<span class="count">{% blocktranslate count counter=item_count %}{{ counter }} item{% plural %}{{ counter }} items{% endblocktranslate %}</span>{% endif %}
   </div>
+  {% if desk.stale_shift %}<p class="alert warn" role="alert">{% blocktranslate with day=desk.shift.business_day|date:"j M" %}The shift of {{ day }} is still open. Close it to start today's bills.{% endblocktranslate %} <a href="{% url 'counter-shift-close' %}">{% translate "Close shift" %}</a></p>{% endif %}
   {% if error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
   {% if notice %}<p class="alert good" role="status">{{ notice }}</p>{% endif %}
   {% if matches %}

@@ -372,6 +372,10 @@ then US6 (cash out, shift close, close day, pause), each merged before the next 
   Two order lines from the M3 trial were refused because the Pi still ran pre-M3 code when
   the laptop sent them, and refused records used to stay aside for good. The banner now
   says to update the server, then press Sync now
+- [x] T426 From the trial (2026-12-03): a shift left open since 1 Dec filed the 3 Dec bill
+  under 1 Dec, so the owner's Today page showed nothing. Once a shift is past its business
+  day the counter refuses new bills and the bill screen asks to close it (spec edge case
+  "Shift left open past the end of its business day")
 
 ### Carried over from the PR #11 review
 

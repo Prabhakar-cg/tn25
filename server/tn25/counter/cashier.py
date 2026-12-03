@@ -46,6 +46,15 @@ class Desk:
         self._raw: dict[str, bool] = {}
 
     @property
+    def stale_shift(self) -> bool:
+        """The open shift belongs to an earlier business day: it must be closed before billing."""
+        if self.shift is None:
+            return False
+        from tn25.billing.shifts import stale
+
+        return stale(self.shift, timezone.now(), self.business.day_cutoff)
+
+    @property
     def paused(self) -> bool:
         """New orders are stopped by the owner (FR-013c); asked once per request."""
         if self._paused is None:

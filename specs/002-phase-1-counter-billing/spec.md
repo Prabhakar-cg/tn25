@@ -347,6 +347,11 @@ day on the owner pages. Restart the PC and check that nothing is lost.
   start the new series (`A/27-28/000001`).
 - Shift runs past midnight: the shift belongs to the day it opened; each bill keeps its own
   date and time.
+- Shift left open past the end of its business day (the cutoff time), for example forgotten
+  overnight: the counter issues no new bills until that shift is closed, and says so on the
+  bill screen with a link to close it. Printed table bills can still be paid so the shift can
+  close. The next shift starts on today's business day, so today's sales are not filed under
+  the old day (found in the M4 trial, 2026-12-03).
 - An item's price or GST rate changes while it sits on an open table: the open order keeps the
   price at the time it was added.
 - Item hidden on the dashboard while on an open table: the table can still be billed.

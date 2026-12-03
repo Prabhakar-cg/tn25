@@ -14,7 +14,7 @@ from datetime import date, datetime
 
 from django.db import transaction
 from django.db.models import Max
-from django.utils import timezone
+from django.utils import formats, timezone
 from django.utils.translation import gettext as _
 
 from tn25.billing import calc
@@ -31,6 +31,7 @@ from tn25.billing.models import (
 )
 from tn25.business.models import Business, Counter, Staff
 from tn25.core.billno import financial_year_start, format_bill_number
+from tn25.core.businessday import business_day
 
 
 class BillingError(Exception):
@@ -102,6 +103,11 @@ def issue_bill(
         if not lines:
             raise BillingError(_("Add at least one item."))
         business = Business.objects.get(pk=order.business_id)
+        if business_day(now, business.day_cutoff) > shift.business_day:
+            raise BillingError(
+                _("The shift of %(day)s is still open. Close it to start today's bills.")
+                % {"day": formats.date_format(shift.business_day, "j M")}
+            )
         composition = business.gst_scheme == Business.GstScheme.COMPOSITION
         amounts = calc.bill_amounts(
             [given for _, given in bill_inputs(lines)],
