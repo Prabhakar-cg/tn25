@@ -50,7 +50,8 @@ body.counter {
 .counter .statusbar .ghost.small { padding: 3px 10px; border-radius: 999px; font-size: 12.5px; }
 
 /* App bar */
-.pos { height: 100vh; display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; }
+/* Rows: app bar, "Not printed" notices (empty most of the time), the screen, the key strip. */
+.pos { height: 100vh; display: grid; grid-template-rows: auto auto 1fr auto; overflow: hidden; }
 .appbar { display: flex; align-items: center; gap: 18px; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; min-width: 0; }
 .brand strong { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -313,8 +314,8 @@ table.data.compact td { padding: 6px 8px; }
 tr.muted td { color: var(--muted); }
 .card > h2:first-child { margin-top: 0; }
 /* M5: printers and print status */
-.print-status:empty { display: none; }
 .print-status { display: grid; gap: 6px; padding: 8px 16px 0; }
+.print-status:empty { padding: 0; } /* stays in the grid as an empty row, so the screen keeps the 1fr row */
 .print-failed { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; }
 .print-failed button { flex: none; }
 .printer-form .choices { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; }
