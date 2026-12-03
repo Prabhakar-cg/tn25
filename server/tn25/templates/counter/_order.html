@@ -154,5 +154,5 @@
   </div>
   {% endif %}
   {% endif %}
-  {% if kot %}<iframe class="print-frame" title="{% translate 'Kitchen ticket to print' %}" src="{% url 'counter-kitchen-print' kot.pk %}?auto=1"></iframe>{% endif %}
+  {% if kot and desk.page_kitchen %}<iframe class="print-frame" title="{% translate 'Kitchen ticket to print' %}" src="{% url 'counter-kitchen-print' kot.pk %}?auto=1"></iframe>{% endif %}
 </section>

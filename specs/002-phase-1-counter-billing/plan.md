@@ -25,8 +25,7 @@ milestones (M1–M6); each is tried on the Pi and laptop before its pull request
 | --- | --- | --- | --- |
 | django-allauth | MIT | server | Owner email and password login with rate limiting (FR-034) |
 | django-htmx | MIT | both | HTMX request helpers for owner pages and the cashier screen |
-| python-escpos | MIT | counter | ESC/POS commands for thermal printers (FR-030) |
-| Pillow | MIT-CMU (HPND) | counter | Logo images for printing (pulled in by python-escpos) |
+| Pillow | MIT-CMU (HPND) | counter | Logo and Tamil lines as raster images for ESC/POS printers (FR-030); the ESC/POS commands themselves are a small module of our own (decided 2026-12-03, M5) |
 | pywin32 | PSF | counter (Windows only) | Raw printing through the Windows spooler (USB printers) |
 | htmx (JS) | 0BSD | both | Vendored into `static/`, never loaded from a CDN, so the counter works offline |
 
@@ -118,17 +117,20 @@ No violations; Complexity Tracking empty.
 | `seating` | Area, Table | both |
 | `billing` | Order, OrderLine, KitchenTicket, Bill, BillLine, Payment, CreditNote, Shift, CashOut, CashCount, BusinessDay, DayEvent (close, pause, resume) | both |
 | `sync` | Pairing, DeviceToken, OutboxEntry, PullCursor, push/pull API and client | both |
-| `printing` | PrinterProfile, PrintJob, renderers (ESC/POS, page) | counter (profiles sync from server) |
+| `printing` | PrinterProfile, PrintJob, renderers (ESC/POS, page) | counter only (profiles are set up at the counter and never synced; each change writes an AuditEvent, which is pushed; decided 2026-12-03) |
 | `audit` | AuditEvent (append-only) | both |
 | `dashboard` | owner pages, today's sales, exports | server |
 
 ### Data ownership and IDs
 
 - Server-owned (edited on the dashboard, pulled by the counter): Business, Outlet, Counter,
-  Staff, Category, MenuItem, Variant, Area, Table, PrinterProfile, Settings.
+  Staff, Category, MenuItem, Variant, Area, Table, Settings.
 - Counter-owned (created at the counter, pushed): Order, OrderLine, KitchenTicket, Bill, BillLine,
   Payment, CreditNote, Shift, CashOut, CashCount, DayEvent, SoldOutState changes, AuditEvent.
-- Every row has a UUIDv7 primary key generated where it is created, `business_id`, and
+- Counter-local (never pushed or pulled, so no `business_id` or row-level security; only the
+  counter's own SQLite holds them): PrinterProfile, PrintJob. Who changed a printer is in the
+  pushed AuditEvent.
+- Every synced row has a UUIDv7 primary key generated where it is created, `business_id`, and
   `created_at` (device time); the server adds `received_at`.
 - Hidden, never deleted, for master data. No delete or update paths for issued bills.
 

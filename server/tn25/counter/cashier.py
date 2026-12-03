@@ -43,6 +43,7 @@ class Desk:
         self.cashier = cashier
         self.shift = Shift.objects.filter(counter=self.counter, status=Shift.Status.OPEN).first()
         self._paused: bool | None = None
+        self._raw: dict[str, bool] = {}
 
     @property
     def paused(self) -> bool:
@@ -52,6 +53,23 @@ class Desk:
 
             self._paused = paused(self.counter)
         return self._paused
+
+    def _prints_raw(self, role: str) -> bool:
+        if role not in self._raw:
+            from tn25.printing.queue import is_raw
+
+            self._raw[role] = is_raw(role)
+        return self._raw[role]
+
+    @property
+    def page_bill(self) -> bool:
+        """Bills print from this window (page mode), not through the print queue (M5)."""
+        return not self._prints_raw("bill")
+
+    @property
+    def page_kitchen(self) -> bool:
+        """Kitchen tickets print from this window: no thermal printer takes them."""
+        return not self._prints_raw("kitchen")
 
 
 def paired(config: CounterConfig) -> tuple[Business, Counter] | None:

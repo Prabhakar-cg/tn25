@@ -12,16 +12,16 @@
     <p>{% blocktranslate with counted=count.counted|inr expected=count.expected|inr %}Counted {{ counted }} against {{ expected }} expected.{% endblocktranslate %}
       {% if count.difference < 0 %}<strong class="bad-text">{% blocktranslate with amount=count.difference|inr|cut:"-" %}Short {{ amount }}{% endblocktranslate %}</strong>{% elif count.difference > 0 %}<strong>{% blocktranslate with amount=count.difference|inr %}Over {{ amount }}{% endblocktranslate %}</strong>{% endif %}</p>
     {% endwith %}
-    <p class="muted">{% translate "The shift report is printing." %} <a class="link-btn" href="{% url 'counter-shift-report' closed.pk %}" target="_blank" rel="noopener">{% translate "Open it again" %}</a></p>
+    <p class="muted">{% if desk.page_bill %}{% translate "The shift report is printing." %}{% else %}{% translate "The shift report is sent to the printer." %}{% endif %} <a class="link-btn" href="{% url 'counter-shift-report' closed.pk %}" target="_blank" rel="noopener">{% translate "Open it again" %}</a></p>
   </section>
-  <iframe class="print-frame" title="{% translate 'Shift report to print' %}" src="{% url 'counter-shift-report' closed.pk %}?auto=1"></iframe>
+  {% if desk.page_bill %}<iframe class="print-frame" title="{% translate 'Shift report to print' %}" src="{% url 'counter-shift-report' closed.pk %}?auto=1"></iframe>{% endif %}
   {% endif %}
   {% if day_closed %}
   <section class="card narrow">
     <h2>{% blocktranslate with day=day_closed.business_day|date:"j M" %}Day of {{ day }} closed{% endblocktranslate %}</h2>
     <p class="muted">{% translate "The day report is printing. The next shift starts a new business day and every sold-out item is available again." %} <a class="link-btn" href="{% url 'counter-day-report' day_closed.pk %}" target="_blank" rel="noopener">{% translate "Open it again" %}</a></p>
   </section>
-  <iframe class="print-frame" title="{% translate 'Day report to print' %}" src="{% url 'counter-day-report' day_closed.pk %}?auto=1"></iframe>
+  {% if desk.page_bill %}<iframe class="print-frame" title="{% translate 'Day report to print' %}" src="{% url 'counter-day-report' day_closed.pk %}?auto=1"></iframe>{% endif %}
   {% endif %}
   <section class="card narrow">
     <h1>{% translate "Open a shift" %}</h1>
@@ -48,6 +48,7 @@
         <button class="ghost">{% if desk.paused %}{% translate "Resume new orders" %}{% else %}{% translate "Pause new orders" %}{% endif %}</button>
       </form>
     </details>
+    <p><a class="link-btn" href="{% url 'counter-printers' %}">{% translate "Printers" %}</a></p>
   </section>
 </main>
 {% endblock %}

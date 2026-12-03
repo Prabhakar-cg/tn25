@@ -7,6 +7,7 @@ resume need the owner PIN.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 from uuid import UUID
 
@@ -24,6 +25,10 @@ from tn25.billing.shifts import ShiftError
 from tn25.counter import cashier as desks
 from tn25.counter.cashier import Desk, cashier_view
 from tn25.counter.control_views import amount
+from tn25.printing import queue as print_queue
+from tn25.printing.models import PrintJob
+
+COINS = re.compile(r"\d{1,9}(\.\d{1,2})?")
 
 
 def _shift_page(request: HttpRequest, desk: Desk, **extra: Any) -> HttpResponse:
@@ -119,13 +124,16 @@ def close(request: HttpRequest, desk: Desk) -> HttpResponse:
         if typed and (not typed.isdecimal() or len(typed) > 5):
             return _close_page(request, desk, error=_("Enter how many of each note, like 4."))
         notes[note] = int(typed or 0)
-    coins = amount(request.POST.get("coins", "")) or 0
-    if request.POST.get("coins", "").strip() and amount(request.POST["coins"]) is None:
+    # The same rule as the live count on the page (T540): digits, then up to 2 decimals.
+    typed_coins = re.sub(r"[,₹\s]", "", request.POST.get("coins", ""))
+    if typed_coins and not COINS.fullmatch(typed_coins):
         return _close_page(request, desk, error=_("Enter the coins like 35 or 35.50."))
+    coins = amount(typed_coins) or 0
     try:
         shifts.close_shift(desk.shift, desk.cashier, notes, coins, request.POST.get("reason", ""))
     except ShiftError as exc:
         return _close_page(request, desk, error=str(exc))
+    print_queue.enqueue("bill", PrintJob.Kind.SHIFT_REPORT, desk.shift.pk)
     return redirect(reverse("counter-shift-open") + f"?report={desk.shift.pk}")
 
 
@@ -143,6 +151,7 @@ def close_day(request: HttpRequest, desk: Desk) -> HttpResponse:
     except ShiftError as exc:
         request.session["day_error"] = str(exc)
         return redirect(page)
+    print_queue.enqueue("bill", PrintJob.Kind.DAY_REPORT, event.pk)
     return redirect(f"{page}?day={event.pk}")
 
 
