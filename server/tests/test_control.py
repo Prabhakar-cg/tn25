@@ -603,3 +603,24 @@ def test_outbox_sends_cancels_after_their_bills(client, on_shift):
     control.cancel_bill(bill, on_shift["cashier"], on_shift["owner"], "x", on_shift["counter"])
     order = [e.model for e in OutboxEntry.objects.order_by("seq")]
     assert order.index("billing.Bill") < order.index("billing.BillCancel")
+
+
+# --- a shift left open past its day (found in the trial, 2026-12-03) ----------------------
+
+
+def test_a_shift_from_an_earlier_day_must_be_closed_before_billing(client, on_shift):
+    old_day = on_shift["shift"].business_day - timedelta(days=2)
+    Shift.objects.filter(pk=on_shift["shift"].pk).update(business_day=old_day)
+    add(client, "5")
+    screen = client.get("/counter/bill/").content.decode()
+    assert "is still open. Close it to start today" in screen
+    assert 'href="/counter/shift/close/"' in screen
+    response = pay_screen(client, {})
+    assert "is still open" in response.content.decode()
+    assert not Bill.objects.exists()
+    # Closing the old shift and opening a new one bills on today's business day again.
+    shifts.close_shift(Shift.objects.get(status="open"), on_shift["cashier"], {500: 2}, 0, "")
+    client.post("/counter/shift/open/", {"opening_cash": "0"})
+    bill = pay(client)
+    assert bill.business_day > old_day
+    assert "is still open" not in client.get("/counter/bill/").content.decode()

@@ -1,6 +1,6 @@
 """Tables, kitchen rounds, removing sent items, moving tables, table bills and tokens (M3, US4)."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 from django.test import override_settings
@@ -22,6 +22,7 @@ from tn25.billing.models import (
 )
 from tn25.billing.services import issue_bill
 from tn25.business.models import Counter, Staff
+from tn25.core.businessday import INDIA
 from tn25.core.ids import uuid7
 from tn25.counter.models import CounterConfig, OutboxEntry
 from tn25.menu.models import Category, MenuItem
@@ -392,7 +393,8 @@ def test_tokens_restart_each_business_day(desk):
                                      created_by=d["cashier"])  # fmt: skip
         OrderLine.objects.create(business=d["business"], order=order, item=d["idli"], name="Idli",
                                  unit_price=3000, gst_rate_bp=500)  # fmt: skip
-        tokens.append(issue_bill(order, shift, d["cashier"]).bill.token)
+        noon = datetime.combine(day, time(12), tzinfo=INDIA)
+        tokens.append(issue_bill(order, shift, d["cashier"], now=noon).bill.token)
         Shift.objects.filter(pk=shift.pk).update(status="closed")
     assert tokens == [1, 2, 1]
 
@@ -505,5 +507,6 @@ def test_tokens_are_kept_apart_per_counter(desk):
                                      created_by=d["cashier"])  # fmt: skip
         OrderLine.objects.create(business=d["business"], order=order, item=d["idli"],
                                  name="Idli", unit_price=3000, gst_rate_bp=500)  # fmt: skip
-        tokens.append(issue_bill(order, shift, d["cashier"]).bill.token)
+        noon = datetime.combine(date(2026, 12, 1), time(12), tzinfo=INDIA)
+        tokens.append(issue_bill(order, shift, d["cashier"], now=noon).bill.token)
     assert tokens == [1, 1, 2, 2, 3]

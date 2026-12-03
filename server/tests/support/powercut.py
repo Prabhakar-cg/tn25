@@ -8,6 +8,7 @@ import os
 import sys
 
 import django
+from django.utils import timezone
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "tn25.settings")
 django.setup()
@@ -15,6 +16,7 @@ django.setup()
 from tn25.billing.models import Order, OrderLine, Shift  # noqa: E402
 from tn25.billing.services import issue_bill  # noqa: E402
 from tn25.business.models import Business, Counter, Outlet, Staff  # noqa: E402
+from tn25.core.businessday import business_day  # noqa: E402
 from tn25.menu.models import Category, MenuItem  # noqa: E402
 
 
@@ -26,7 +28,8 @@ def setup() -> None:
     food = Category.objects.create(business=business, name="Tiffin")
     MenuItem.objects.create(business=business, category=food, name="Idli", price=3000)
     Shift.objects.create(
-        business=business, counter=counter, business_day="2026-11-30", opened_by=cashier,
+        business=business, counter=counter, business_day=business_day(timezone.now()),
+        opened_by=cashier,
         opening_cash=0,
     )  # fmt: skip
 

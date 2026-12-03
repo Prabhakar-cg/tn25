@@ -65,6 +65,15 @@ def counter_day(counter: Counter, moment: datetime, cutoff: time) -> date:
     return day
 
 
+def stale(shift: Shift, moment: datetime, cutoff: time) -> bool:
+    """Whether ``shift`` was left open past its business day (a forgotten close).
+
+    Bills take their business day from their shift, so a shift opened on Monday and still open
+    on Wednesday would file Wednesday's bills under Monday. New bills wait until it is closed.
+    """
+    return shift.business_day < business_day(moment, cutoff)
+
+
 def paused(counter: Counter) -> bool:
     """Whether new orders are stopped on ``counter`` (FR-013c)."""
     last = (
