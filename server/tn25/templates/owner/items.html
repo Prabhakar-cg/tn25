@@ -2,7 +2,7 @@
 {% block title %}{% translate "Menu" %}{% endblock %}
 {% block content %}
 <h1>{% translate "Menu" %}</h1>
-<p><a class="button" href="{% url 'owner-item-add' %}">{% translate "Add item" %}</a></p>
+<p class="inline-row"><a class="button" href="{% url 'owner-item-add' %}">{% translate "Add item" %}</a> <a class="button secondary" href="{% url 'owner-menu-import' %}">{% translate "Import from a CSV file" %}</a></p>
 {% for category in categories %}
 <div class="panel">
   <h2>{{ category.name }} {% if category.hidden %}<span class="muted">({% translate "hidden" %})</span>{% endif %}

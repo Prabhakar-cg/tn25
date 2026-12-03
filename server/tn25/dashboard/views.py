@@ -29,6 +29,7 @@ from tn25.business.models import Business, Counter, Outlet, Staff
 from tn25.core import rls
 from tn25.core.businessday import business_day
 from tn25.dashboard import audit_list, exports, forms, sales
+from tn25.dashboard import menu_import as menu_import_
 from tn25.menu.models import Category, MenuItem
 from tn25.seating.models import Area, Table
 from tn25.sync.api import ca_fingerprint, server_ca_pem
@@ -623,4 +624,55 @@ def export_download(request: HttpRequest, business: Business, kind: str) -> Http
         exports.stream(rows(business, chosen)), content_type="text/csv; charset=utf-8"
     )
     response["Content-Disposition"] = f'attachment; filename="{chosen.filename(kind)}"'
+    return response
+
+
+IMPORT_KEY = "menu_import"
+
+
+@owner_view
+def menu_import(request: HttpRequest, business: Business) -> HttpResponse:
+    """Add or change many menu items from a CSV file: preview first, then one save (T640)."""
+    plan = None
+    error = ""
+    if request.method == "POST" and request.POST.get("confirm"):
+        text = request.session.get(IMPORT_KEY)
+        if not text:
+            messages.warning(request, _("Upload the file again."))
+            return redirect("owner-menu-import")
+        plan = menu_import_.plan(text, business)
+        if plan.ok:
+            done = menu_import_.apply(plan, business, request.user)
+            del request.session[IMPORT_KEY]
+            messages.success(
+                request,
+                _(
+                    "Menu imported: %(added)d added, %(changed)d changed. "
+                    "Counters get it at the next sync."
+                )
+                % done,
+            )
+            return redirect("owner-items")
+    elif request.method == "POST":
+        upload = request.FILES.get("file")
+        if upload is None:
+            error = _("Choose a CSV file.")
+        elif upload.size and upload.size > menu_import_.MAX_BYTES:
+            error = _("The file is larger than 1 MB.")
+        else:
+            text = menu_import_.decode(upload.read())
+            if text is None:
+                error = _('Save the file as "CSV UTF-8" in Excel, so Tamil names are kept.')
+            else:
+                plan = menu_import_.plan(text, business)
+                request.session[IMPORT_KEY] = text
+    return render(request, "owner/menu_import.html", {"plan": plan, "error": error})
+
+
+@owner_view
+def menu_import_sample(request: HttpRequest, business: Business) -> HttpResponse:
+    response = HttpResponse(
+        exports.BOM + menu_import_.SAMPLE, content_type="text/csv; charset=utf-8"
+    )
+    response["Content-Disposition"] = 'attachment; filename="tn25-menu-sample.csv"'
     return response
