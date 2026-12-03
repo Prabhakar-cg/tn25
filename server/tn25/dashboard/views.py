@@ -14,6 +14,7 @@ from typing import Any
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
 from django.db import IntegrityError, models, transaction
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -22,11 +23,11 @@ from django.utils.translation import gettext as _
 from django.views.decorators.http import require_POST
 
 from tn25.audit import log as audit
-from tn25.billing.models import Bill, BillLine, CreditNote, Shift, sold_out_keys
+from tn25.billing.models import Bill, CreditNote, Shift, sold_out_keys
 from tn25.business.models import Business, Counter, Outlet, Staff
 from tn25.core import rls
 from tn25.core.businessday import business_day
-from tn25.dashboard import forms
+from tn25.dashboard import audit_list, forms, sales
 from tn25.menu.models import Category, MenuItem
 from tn25.seating.models import Area, Table
 from tn25.sync.api import ca_fingerprint, server_ca_pem
@@ -102,60 +103,45 @@ def setup(request: HttpRequest) -> HttpResponse:
     return render(request, "owner/setup.html", {"form": form, "pin_form": pin_form})
 
 
+def _picked_day(request: HttpRequest, today: date) -> date:
+    """The ``?day=`` asked for, or today; never a day after today."""
+    try:
+        day = date.fromisoformat(request.GET["day"])
+    except (KeyError, ValueError):
+        return today
+    return min(day, today)
+
+
 @owner_view
 def home(request: HttpRequest, business: Business) -> HttpResponse:
-    counts = {
+    """The owner's dashboard: a business day's sales as the counters sync them (US8, T601-T604)."""
+    today = business_day(timezone.now(), business.day_cutoff)
+    day = _picked_day(request, today)
+    counters = list(Counter.objects.filter(business=business).select_related("outlet"))
+    counter = next((c for c in counters if str(c.pk) == request.GET.get("counter")), None)
+    context = {
+        "business": business,
+        "sales": sales.day_sales(business, day, counter),
+        "today": today,
+        "yesterday": today - timedelta(days=1),
+        "previous": day - timedelta(days=1),
+        "next": day + timedelta(days=1) if day < today else None,
+        "counters": counters,
+        "picked": counter,
+        "by_counter": sales.by_counter(business, day)
+        if counter is None and len(counters) > 1
+        else [],
+    }
+    if request.headers.get("HX-Request"):
+        return render(request, "owner/_sales.html", context)
+    context["counts"] = {
         "categories": Category.objects.filter(business=business, hidden=False).count(),
         "items": MenuItem.objects.filter(business=business, hidden=False).count(),
         "tables": Table.objects.filter(business=business, hidden=False).count(),
         "cashiers": Staff.objects.filter(business=business, hidden=False, role="cashier").count(),
-        "counters": Counter.objects.filter(business=business, hidden=False).count(),
+        "counters": len([c for c in counters if not c.hidden]),
     }
-    return render(
-        request,
-        "owner/home.html",
-        {"business": business, "counts": counts, "today": _today_summary(business)},
-    )
-
-
-def _today_summary(business: Business) -> dict[str, Any]:
-    """A first look at today's sales from the bills counters have sent (full dashboard: M6)."""
-    day = business_day(timezone.now(), business.day_cutoff)
-    bills = Bill.objects.filter(business=business, business_day=day)
-    totals = bills.aggregate(
-        count=models.Count("id"),
-        sales=models.Sum("total"),
-        cgst=models.Sum("cgst"),
-        sgst=models.Sum("sgst"),
-        last=models.Max("received_at"),
-    )
-    count = totals["count"] or 0
-    sales = totals["sales"] or 0
-    hours = [0] * 24
-    for made in bills.values_list("created_at", flat=True):
-        hours[timezone.localtime(made).hour] += 1
-    busiest = max(hours) or 1
-    first = next((h for h in range(24) if hours[h]), 7)
-    last = next((h for h in range(23, -1, -1) if hours[h]), 22)
-    span = range(min(first, 7), max(last, 22) + 1)
-    top = (
-        BillLine.objects.filter(bill__in=bills, is_packing=False)
-        .values("name")
-        .annotate(quantity=models.Sum("quantity"), amount=models.Sum("total"))
-        .order_by("-quantity", "name")[:5]
-    )
-    return {
-        "day": day,
-        "count": count,
-        "sales": sales,
-        "gst": (totals["cgst"] or 0) + (totals["sgst"] or 0),
-        "average": sales // count if count else 0,
-        "last_received": totals["last"],
-        "hours": [
-            {"hour": h, "bills": hours[h], "height": round(100 * hours[h] / busiest)} for h in span
-        ],
-        "top": list(top),
-    }
+    return render(request, "owner/home.html", context)
 
 
 BUSINESS_FIELDS = forms.BusinessForm.Meta.fields
@@ -561,3 +547,24 @@ def shifts(request: HttpRequest, business: Business) -> HttpResponse:
         .order_by("-created_at")[:100]
     )
     return render(request, "owner/shifts.html", {"shifts": rows})
+
+
+@owner_view
+def audit_events(request: HttpRequest, business: Business) -> HttpResponse:
+    """Every sensitive action, newest first, filtered by date, type and counter (FR-037, T610)."""
+    today = timezone.localdate()
+    filters = audit_list.parse_filters(request.GET, business, today)
+    page = Paginator(audit_list.events(business, filters), audit_list.PAGE_SIZE).get_page(
+        request.GET.get("page")
+    )
+    return render(
+        request,
+        "owner/audit.html",
+        {
+            "filters": filters,
+            "page": page,
+            "rows": audit_list.rows(business, list(page.object_list)),
+            "types": [(key, label) for key, (label, _actions) in audit_list.TYPES.items()],
+            "counters": Counter.objects.filter(business=business).order_by("name"),
+        },
+    )

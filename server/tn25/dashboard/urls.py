@@ -20,6 +20,7 @@ urlpatterns = [
     path("bills/", views.bills, name="owner-bills"),
     path("bills/<uuid:pk>/", views.bill_detail, name="owner-bill"),
     path("shifts/", views.shifts, name="owner-shifts"),
+    path("audit/", views.audit_events, name="owner-audit"),
     path("counters/<uuid:pk>/settings/", views.counter_settings, name="owner-counter-settings"),
     path("counters/<uuid:pk>/pair/", views.pair_counter, name="owner-counter-pair"),
     path("counters/tokens/<uuid:pk>/revoke/", views.revoke_token, name="owner-token-revoke"),

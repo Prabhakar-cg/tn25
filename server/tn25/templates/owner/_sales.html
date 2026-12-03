@@ -1,0 +1,92 @@
+{% load i18n tn25 %}<div id="sales" hx-get="{{ request.path }}?day={{ sales.day|date:'Y-m-d' }}{% if picked %}&amp;counter={{ picked.pk }}{% endif %}" hx-trigger="every 30s" hx-swap="outerHTML">
+{% if sales.freshness %}
+<div class="fresh{% if sales.behind %} behind{% endif %}">
+  {% for row in sales.freshness %}
+  <span class="fresh-{{ row.level }}"><i aria-hidden="true"></i>{{ row.counter.name }}: {% if row.last_seen %}{% blocktranslate with since=row.last_seen|timesince %}synced {{ since }} ago{% endblocktranslate %}{% else %}{% translate "not synced yet" %}{% endif %}</span>
+  {% endfor %}
+  {% if sales.behind %}<p>{% translate "Figures may be behind: bills made since the last sync are still on the counter. They arrive when it is back online." %}</p>{% endif %}
+</div>
+{% endif %}
+<div class="stats">
+  <div class="stat hero"><span>{% translate "Sales" %}</span><strong>{{ sales.report.total|inr }}</strong><small>{% blocktranslate count counter=sales.report.bills %}{{ counter }} bill{% plural %}{{ counter }} bills{% endblocktranslate %}{% if sales.report.refunds %} · {% blocktranslate with net=sales.net|inr %}{{ net }} after refunds{% endblocktranslate %}{% endif %}</small></div>
+  <div class="stat"><span>{% translate "Average bill" %}</span><strong>{{ sales.average|inr }}</strong></div>
+  <div class="stat"><span>{% translate "GST on bills" %}</span><strong>{{ sales.gst|inr }}</strong><small>{% translate "CGST + SGST" %}</small></div>
+  <div class="stat"><span>{% translate "Discounts" %}</span><strong>{{ sales.report.discounts|inr }}</strong><small>{% blocktranslate count counter=sales.discounts|length %}on {{ counter }} bill{% plural %}on {{ counter }} bills{% endblocktranslate %}</small></div>
+</div>
+<div class="grid-2">
+  <section class="panel">
+    <h2>{% translate "Sales by hour" %}</h2>
+    <div class="bars" aria-hidden="true">
+      {% for slot in sales.hours %}
+      <div class="bar" title="{{ slot.hour }}:00 · {{ slot.bills }} · {{ slot.amount|inr }}"><span style="height: {{ slot.height }}%"></span><small>{{ slot.hour }}</small></div>
+      {% endfor %}
+    </div>
+    <table class="sr-only">
+      <caption>{% translate "Sales by hour" %}</caption>
+      <tr><th scope="col">{% translate "Hour" %}</th><th scope="col">{% translate "Bills" %}</th><th scope="col">{% translate "Sales" %}</th></tr>
+      {% for slot in sales.hours %}<tr><td>{{ slot.hour }}:00</td><td>{{ slot.bills }}</td><td>{{ slot.amount|inr }}</td></tr>{% endfor %}
+    </table>
+    {% if not sales.report.bills %}<p class="muted">{% translate "Bills appear here a few seconds after the counter saves them." %}</p>{% endif %}
+  </section>
+  <section class="panel">
+    <h2>{% translate "Top items" %}</h2>
+    <table class="list">
+      {% for row in sales.top %}
+      <tr><td>{{ row.name }}</td><td class="num muted">× {{ row.quantity }}</td><td class="num">{{ row.amount|inr }}</td></tr>
+      {% empty %}<tr><td class="muted">{% translate "No sales yet." %}</td></tr>
+      {% endfor %}
+    </table>
+  </section>
+</div>
+<div class="grid-2">
+  <section class="panel">
+    <h2>{% translate "Payments" %}</h2>
+    <table class="list">
+      {% for row in sales.payments %}
+      <tr><td>{{ row.label }}</td><td class="num muted">{% blocktranslate count counter=row.bills %}{{ counter }} bill{% plural %}{{ counter }} bills{% endblocktranslate %}</td><td class="num">{{ row.amount|inr }}</td></tr>
+      {% empty %}<tr><td class="muted">{% translate "No payments yet." %}</td></tr>
+      {% endfor %}
+    </table>
+  </section>
+  {% if by_counter %}
+  <section class="panel">
+    <h2>{% translate "By counter" %}</h2>
+    <table class="list">
+      {% for row in by_counter %}
+      <tr><td><a href="?day={{ sales.day|date:'Y-m-d' }}&amp;counter={{ row.counter }}">{{ row.name }}</a> <span class="muted">{{ row.outlet }}</span></td><td class="num muted">{{ row.bills }}</td><td class="num">{{ row.amount|inr }}</td></tr>
+      {% endfor %}
+    </table>
+  </section>
+  {% endif %}
+</div>
+<section class="panel">
+  <h2>{% translate "Cancelled bills and refunds" %}</h2>
+  <table class="list">
+    {% for cancel in sales.report.cancels %}
+    <tr><td><a href="{% url 'owner-bill' cancel.bill_id %}">{{ cancel.bill.number }}</a> <span class="tag bad">{% translate "Cancelled" %}</span></td><td>{{ cancel.reason }}</td><td class="muted">{% blocktranslate with name=cancel.approved_by.name %}approved by {{ name }}{% endblocktranslate %}</td><td class="num"><s>{{ cancel.bill.total|inr }}</s></td></tr>
+    {% endfor %}
+    {% for note in sales.report.credit_notes %}
+    <tr><td><a href="{% url 'owner-bill' note.bill_id %}">{{ note.number }}</a> <span class="tag">{% translate "Credit note" %}</span></td><td>{{ note.reason }}</td><td class="muted">{% blocktranslate with name=note.approved_by.name %}approved by {{ name }}{% endblocktranslate %}</td><td class="num">−{{ note.total|inr }}</td></tr>
+    {% endfor %}
+    {% if not sales.report.cancels and not sales.report.credit_notes %}<tr><td class="muted">{% translate "None." %}</td></tr>{% endif %}
+  </table>
+</section>
+<section class="panel">
+  <h2>{% translate "Discounts" %}</h2>
+  <table class="list">
+    {% for bill in sales.discounts %}
+    <tr><td><a href="{% url 'owner-bill' bill.pk %}">{{ bill.number }}</a></td><td>{{ bill.order.discount_reason }}</td><td class="muted">{% if bill.order.discount_by %}{% blocktranslate with name=bill.order.discount_by.name %}approved by {{ name }}{% endblocktranslate %}{% endif %}</td><td class="num">{{ bill.discount|inr }}</td></tr>
+    {% empty %}<tr><td class="muted">{% translate "None." %}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+<section class="panel">
+  <h2>{% translate "Cash differences" %}{% if sales.cash_difference %} <span class="tag{% if sales.cash_difference < 0 %} bad{% endif %}">{{ sales.cash_difference|inr }}</span>{% endif %}</h2>
+  <table class="list">
+    {% for count in sales.counts %}
+    <tr><td><a href="{% url 'owner-shifts' %}#shift-{{ count.shift_id }}">{{ count.shift.counter.name }}</a> <span class="muted">{{ count.created_at|date:"H:i" }} {{ count.staff.name }}</span></td><td>{{ count.reason }}</td><td class="num">{% if count.difference < 0 %}<strong class="bad-text">{% translate "Short" %} {{ count.difference|inr|cut:"-" }}</strong>{% else %}{% translate "Over" %} {{ count.difference|inr }}{% endif %}</td></tr>
+    {% empty %}<tr><td class="muted">{% translate "Every closed shift's cash matched." %}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+</div>
