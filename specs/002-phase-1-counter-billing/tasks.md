@@ -505,10 +505,10 @@ Decided 2026-12-03 (by Claude, from the spec and constitution):
 - [x] T530 Trial scenario automated (bill and kitchen ticket on two fake network printers, the
   printer off then Retry, drawer pulse, 58 mm); speed test: issuing a bill with a raw printer
   set stays as fast as M4 (the screen never waits for the printer)
-- [ ] T531 Try M5 with Prabha on the laptop and the Pi with the fake printers and Print to PDF
+- [x] T531 Try M5 with Prabha on the laptop and the Pi with the fake printers and Print to PDF
   (see Done when); fix what comes up. Real 80 mm USB printer: tried when bought
-- [ ] T532 Local checks, self-review against `.coderabbit.yaml`, `pre_pr_check.py`; open the PR
-  after Prabha's OK
+- [x] T532 Local checks, self-review against `.coderabbit.yaml`, `pre_pr_check.py`; open the PR
+  after Prabha's OK (trial guide sent 2026-12-03; Prabha said to proceed the same day)
 
 ## M6 — Dashboard (US8)
 
