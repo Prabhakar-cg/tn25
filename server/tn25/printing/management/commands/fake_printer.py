@@ -22,6 +22,7 @@ from django.core.management.base import BaseCommand, CommandParser
 from tn25.printing import preview
 
 IDLE_SECONDS = 1.0  # a job ends when the counter closes the connection, or goes quiet
+MAX_JOB_BYTES = 4 * 1024 * 1024  # a real receipt with a logo is well under 100 KB
 
 
 def save_job(data: bytes, out: Path, dots: int) -> tuple[Path, preview.Printout]:
@@ -39,6 +40,8 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument("--port", type=int, default=9100)
+        # Every address by default: the counter is another PC on the network. Use --host
+        # 127.0.0.1 when the counter runs on this same machine.
         parser.add_argument("--host", default="0.0.0.0")  # noqa: S104 - reachable from the counter PC
         parser.add_argument("--out", default="fake-printer", help="Folder for the prints")
         parser.add_argument("--width", type=int, choices=[58, 80], default=80)
@@ -53,6 +56,7 @@ class Command(BaseCommand):
                 connection: socket.socket = self.request
                 connection.settimeout(IDLE_SECONDS)
                 chunks = []
+                size = 0
                 while True:
                     try:
                         chunk = connection.recv(65536)
@@ -61,6 +65,11 @@ class Command(BaseCommand):
                     if not chunk:
                         break
                     chunks.append(chunk)
+                    size += len(chunk)
+                    if size > MAX_JOB_BYTES:
+                        sender = self.client_address[0]
+                        command.stderr.write(f"Dropped a job too big to be a receipt from {sender}")
+                        return
                 data = b"".join(chunks)
                 if not data:
                     return

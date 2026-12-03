@@ -1,4 +1,4 @@
-{% load i18n %}<div id="print-status" class="print-status" {% if not desk.page_bill or not desk.page_kitchen %}hx-get="{% url 'counter-print-status' %}" hx-trigger="load, every 5s" hx-swap="outerHTML"{% endif %} aria-live="polite">
+{% load i18n %}<div id="print-status" class="print-status" {% if not desk.page_bill or not desk.page_kitchen %}hx-get="{% url 'counter-print-status' %}" hx-trigger="{% if initial %}load, {% endif %}every 5s" hx-swap="outerHTML"{% endif %} aria-live="polite">
   {% for row in failed %}
   <div class="alert bad print-failed" role="alert">
     <span><strong>{% translate "Not printed" %}</strong> · {{ row.label }} · <span class="muted">{{ row.job.error }}</span></span>

@@ -6,6 +6,7 @@ it (T512). Every failure becomes a ``PrinterError`` with a message the cashier c
 
 from __future__ import annotations
 
+import logging
 import socket
 import sys
 from typing import Any
@@ -13,6 +14,8 @@ from typing import Any
 from django.utils.translation import gettext as _
 
 from tn25.printing.models import PrinterProfile
+
+log = logging.getLogger(__name__)
 
 TIMEOUT_SECONDS = 5.0  # US7 scenario 2: a clear error within 5 seconds
 
@@ -90,7 +93,11 @@ def windows_printers() -> list[str]:
     except PrinterError:
         return []
     flags = win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS
-    return sorted({row[2] for row in win32print.EnumPrinters(flags)})
+    try:
+        return sorted({row[2] for row in win32print.EnumPrinters(flags)})
+    except Exception:  # the print spooler is stopped: network printers can still be set up
+        log.warning("could not list the Windows printers", exc_info=True)
+        return []
 
 
 def send_windows(name: str, data: bytes) -> None:

@@ -20,11 +20,12 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
 
 from tn25.audit.models import AuditEvent
-from tn25.billing.models import Bill, KitchenTicket, Shift
+from tn25.billing import shifts
+from tn25.billing.models import Bill, CreditNote, KitchenTicket, Shift
 from tn25.business.models import Counter
 from tn25.printing import escpos, layout, preview
 from tn25.printing import queue as print_queue
-from tn25.printing.doc import Feed, Line, Logo, Rule, Text, pair, wrap
+from tn25.printing.doc import Feed, Line, Logo, Rule, Text, pair, width, wrap
 from tn25.printing.management.commands.fake_printer import save_job
 from tn25.printing.models import PrinterProfile, PrintJob
 from tn25.printing.transports import PrinterError, send_network
@@ -54,16 +55,20 @@ class Printer:
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
 
-    def close(self) -> None:
-        # Let connections already made be read before stopping (they are handled on threads).
+    def settle(self) -> None:
+        """Let connections already made be read (they are handled on their own threads)."""
         seen, deadline = -1, time.monotonic() + 3
         while time.monotonic() < deadline and seen != len(self.jobs):
             seen = len(self.jobs)
             time.sleep(0.3)
+
+    def close(self) -> None:
+        self.settle()
         self.server.shutdown()
         self.server.server_close()
 
     def text(self, index: int = -1) -> str:
+        self.settle()
         return "\n".join(preview.read(self.jobs[index]).text)
 
 
@@ -88,6 +93,12 @@ def network(role: str, port: int, **fields: object) -> PrinterProfile:
         role=role,
         defaults={"connection": "network", "host": "127.0.0.1", "port": port, **fields},
     )[0]
+
+
+def printable_width(text: str) -> int:
+    plain = escpos.printable(text)
+    assert plain is not None
+    return len(plain)
 
 
 def run_queue() -> int:
@@ -127,6 +138,25 @@ def test_tamil_is_printed_as_a_picture():
     printout = preview.read(data)
     picture = next(row for row in printout.rows if row.height >= 24)
     assert picture.width == 576 and picture.getextrema()[0] == 0  # something black was drawn
+    bold = escpos.encode([Text("2 தோசை", bold=True)], columns=48, dots=576)
+    assert bold != data  # bold Tamil is drawn with a thicker pen
+
+
+def test_typed_control_characters_never_reach_the_printer():
+    note = "Less spicy\x1bp\x00\x19 please"  # a note trying to pulse the drawer
+    for text in (note, note + " தோசை"):
+        data = escpos.encode([Text(text)], columns=48, dots=576)
+        assert b"\x1bp" not in data
+    assert b"Less spicyp please" in escpos.encode([Text(note)], columns=48, dots=576)
+
+
+def test_rupee_sign_is_measured_as_printed_and_tamil_wraps_to_the_paper():
+    line = pair("\N{INDIAN RUPEE SIGN} Dosa", "50.00", 32)[0].text
+    assert printable_width(line) == 32 and line.endswith("50.00")
+    for columns, big in ((32, False), (48, False), (32, True)):
+        across = columns // 2 if big else columns
+        lines = wrap("\N{TAMIL LETTER KA}" * 40 + " " + "தோசை " * 10, across)
+        assert all(width(text) <= across for text in lines)
 
 
 def test_pair_puts_the_amount_against_the_right_edge_and_wraps_long_names():
@@ -189,8 +219,11 @@ def test_network_printer_gets_the_bytes():
 
 
 def test_a_printer_that_is_off_gives_a_clear_message_quickly():
+    started = time.monotonic()
+    # The default timeout: Windows takes about 2 s to report a closed port, even on localhost.
     with pytest.raises(PrinterError, match="not taking print jobs"):
-        send_network("127.0.0.1", free_port(), b"x", timeout=1)
+        send_network("127.0.0.1", free_port(), b"x")
+    assert time.monotonic() - started < 5  # US7 scenario 2
     with pytest.raises(PrinterError, match="IP address"):
         send_network("", 9100, b"x")
 
@@ -278,6 +311,19 @@ def test_printer_off_shows_not_printed_and_retry_prints_without_a_pin(client, on
     assert "Not printed" not in client.get("/counter/print/status/").content.decode()
 
 
+def test_retry_goes_back_only_to_a_counter_page(client, on_shift):
+    network("bill", free_port())
+    add(client, "5")
+    bill = pay(client)
+    run_queue()
+    job = PrintJob.objects.get(object_id=bill.pk)
+    url = f"/counter/print/{job.pk}/retry/"
+    page = f"/counter/bills/{bill.pk}/"
+    assert client.post(url, {"next": page + "?queued=1"})["Location"] == page + "?queued=1"
+    for elsewhere in ("https://example.com/", "//example.com/", "/owner/", "/nowhere/"):
+        assert client.post(url, {"next": elsewhere})["Location"] == "/counter/bills/"
+
+
 def test_one_dead_printer_does_not_hold_up_the_other(client, on_shift):
     on_shift["counter"].kitchen_tickets = Counter.KitchenTickets.PRINT
     on_shift["counter"].save()
@@ -302,6 +348,28 @@ def test_print_again_prints_duplicate(client, on_shift):
     assert "DUPLICATE" not in fake.text(0) and "DUPLICATE" in fake.text(1)
     assert escpos.DRAWER in fake.jobs[0] and escpos.DRAWER not in fake.jobs[1]
     assert AuditEvent.objects.filter(action="bill.reprinted").count() == 1
+
+
+def test_credit_note_copy_is_audited_and_page_mode_prints_from_the_window(client, on_shift):
+    add(client, "5")
+    bill = pay(client)
+    shifts.close_shift(on_shift["shift"], on_shift["cashier"], {500: 2}, 0, "Short")
+    client.post("/counter/shift/open/", {"opening_cash": "500"})
+    dosa = bill.lines.get(name="Dosa")
+    client.post(
+        f"/counter/bills/{bill.pk}/credit/",
+        {f"q-{dosa.pk}": "1", "reason": "Cold", "pin": OWNER_PIN},
+    )
+    note = CreditNote.objects.get()
+    again = {"kind": "credit"}
+    page = f"/counter/bills/{bill.pk}/"
+    assert client.post(f"/counter/print/{note.pk}/again/", again)["Location"] == (
+        f"{page}?credit={note.pk}"  # no thermal printer: printed from the window, as before
+    )
+    network("bill", free_port())
+    assert client.post(f"/counter/print/{note.pk}/again/", again)["Location"] == page + "?queued=1"
+    event = AuditEvent.objects.get(action="credit_note.reprinted")
+    assert event.after["number"] == note.number
 
 
 def test_cancel_prints_cancelled_and_cash_for_a_table_opens_the_drawer(client, on_shift):
@@ -375,6 +443,9 @@ def test_setup_needs_the_owner_pin_and_is_audited(client, on_shift):
     from tn25.counter.models import CounterConfig
 
     assert CounterConfig.load().paper_width_mm == 58  # page mode follows the paper width
+    client.post("/counter/printers/bill/", {**data, "host": "192.168.1.61", "pin": OWNER_PIN})
+    changed = AuditEvent.objects.filter(action="printer.changed").latest("created_at")
+    assert (changed.before["host"], changed.after["host"]) == ("192.168.1.60", "192.168.1.61")
 
 
 def test_setup_checks_the_address(client, on_shift):
@@ -415,6 +486,10 @@ def test_logo_is_resized_for_the_paper_and_printed(client, on_shift):
     lines: list[Line] = [Logo(), Text("x")]
     encoded = escpos.encode(lines, columns=32, dots=384, logo=bytes(stored))
     assert b"\x1dv0\x00" in encoded
+    gif = io.BytesIO()
+    picture.save(gif, format="GIF")
+    other = {**data, "logo": SimpleUploadedFile("logo.gif", gif.getvalue())}
+    assert "not a picture" in client.post("/counter/printers/bill/", other).content.decode()
     bad = {**data, "logo": SimpleUploadedFile("logo.png", b"not a picture")}
     assert "not a picture" in client.post("/counter/printers/bill/", bad).content.decode()
 

@@ -173,14 +173,14 @@ def run(limit: int = 50) -> int:
     dead: dict[UUID, str] = {}
     waiting = PrintJob.objects.filter(status=PrintJob.Status.WAITING).order_by("created_at")
     for job in list(waiting[:limit]):
+        if not _claim(job):  # only the worker that holds a job may print it or fail it
+            continue
         printer = profile(job.role)
         if printer is None or not printer.raw:
             _fail(job, _("No thermal printer is set up for this. Set one up, then Retry."))
             continue
         if printer.pk in dead:
             _fail(job, dead[printer.pk])
-            continue
-        if not _claim(job):
             continue
         try:
             print_now(job, printer)

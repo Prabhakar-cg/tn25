@@ -7,7 +7,7 @@ and draws the rest as an image.
 
 from __future__ import annotations
 
-import textwrap
+import re
 from dataclasses import dataclass
 from typing import Literal
 
@@ -41,19 +41,63 @@ class Logo:
 
 Line = Text | Rule | Feed | Logo
 
+# Characters the layout may use that the printer's code page 437 lacks, with what to print
+# instead. Widths are measured after this, so "₹" takes the two columns "Rs" prints in.
+PLAIN = str.maketrans(
+    {
+        "\N{INDIAN RUPEE SIGN}": "Rs",
+        "\N{MINUS SIGN}": "-",
+        "\N{EN DASH}": "-",
+        "\N{EM DASH}": "-",
+        "\N{MULTIPLICATION SIGN}": "x",
+        "\N{MIDDLE DOT}": "-",
+        "\N{RIGHT SINGLE QUOTATION MARK}": "'",
+    }
+)
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def clean(text: str) -> str:
+    """``text`` with control characters (ESC, GS and the like) removed, so that what a
+    cashier typed can never act as a printer command."""
+    return CONTROL.sub("", text)
+
 
 def width(text: str) -> int:
-    """Printer columns ``text`` takes: one per character, Tamil as wide as it is drawn."""
+    """Printer columns ``text`` takes: one per character as printed, Tamil as wide as it is
+    drawn. Double-size text takes twice this, so it is measured against half the columns."""
     if raster.has_tamil(text):
         return raster.columns(text)
-    return len(text)
+    return len(text.translate(PLAIN))
+
+
+def _split(word: str, columns: int) -> list[str]:
+    """A word too long for a line, cut into pieces that fit."""
+    pieces, piece = [], ""
+    for char in word:
+        if piece and width(piece + char) > columns:
+            pieces.append(piece)
+            piece = ""
+        piece += char
+    return [*pieces, piece] if piece else pieces
 
 
 def wrap(text: str, columns: int) -> list[str]:
-    """Break ``text`` into lines of at most ``columns``, keeping words whole where possible."""
+    """Break ``text`` into lines no wider than ``columns`` as printed, keeping words whole
+    where possible (Tamil measured as drawn)."""
     lines: list[str] = []
     for paragraph in text.splitlines() or [""]:
-        lines += textwrap.wrap(paragraph, columns, break_long_words=True) or [""]
+        line = ""
+        for word in paragraph.split():
+            candidate = f"{line} {word}" if line else word
+            if width(candidate) <= columns:
+                line = candidate
+                continue
+            if line:
+                lines.append(line)
+            *full, line = _split(word, columns) or [""]
+            lines += full
+        lines.append(line)
     return lines
 
 

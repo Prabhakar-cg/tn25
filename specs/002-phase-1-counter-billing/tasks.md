@@ -449,8 +449,8 @@ Decided 2026-12-03 (by Claude, from the spec and constitution):
 - [x] T502 [US7] PrintJob (counter only, never pushed): what to print (bill, duplicate,
   cancelled bill, kitchen ticket, cancelled kitchen ticket, credit note, shift report, day
   report, test), the record it prints, printer, status (waiting, printing, printed, failed),
-  tries, last error, times. Jobs are queued in the same transaction that saves the bill, after
-  the bill (FR-021). Tests
+  tries, last error, times. Jobs are queued right after the transaction that saves the bill
+  (FR-021 covers the bill and its number; see the note below). Tests
 
 ### Printing services
 

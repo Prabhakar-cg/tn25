@@ -117,7 +117,7 @@ No violations; Complexity Tracking empty.
 | `seating` | Area, Table | both |
 | `billing` | Order, OrderLine, KitchenTicket, Bill, BillLine, Payment, CreditNote, Shift, CashOut, CashCount, BusinessDay, DayEvent (close, pause, resume) | both |
 | `sync` | Pairing, DeviceToken, OutboxEntry, PullCursor, push/pull API and client | both |
-| `printing` | PrinterProfile, PrintJob, renderers (ESC/POS, page) | counter only (profiles are set up at the counter; changes are audited and pushed, decided 2026-12-03) |
+| `printing` | PrinterProfile, PrintJob, renderers (ESC/POS, page) | counter only (profiles are set up at the counter and never synced; each change writes an AuditEvent, which is pushed; decided 2026-12-03) |
 | `audit` | AuditEvent (append-only) | both |
 | `dashboard` | owner pages, today's sales, exports | server |
 
@@ -127,7 +127,10 @@ No violations; Complexity Tracking empty.
   Staff, Category, MenuItem, Variant, Area, Table, Settings.
 - Counter-owned (created at the counter, pushed): Order, OrderLine, KitchenTicket, Bill, BillLine,
   Payment, CreditNote, Shift, CashOut, CashCount, DayEvent, SoldOutState changes, AuditEvent.
-- Every row has a UUIDv7 primary key generated where it is created, `business_id`, and
+- Counter-local (never pushed or pulled, so no `business_id` or row-level security; only the
+  counter's own SQLite holds them): PrinterProfile, PrintJob. Who changed a printer is in the
+  pushed AuditEvent.
+- Every synced row has a UUIDv7 primary key generated where it is created, `business_id`, and
   `created_at` (device time); the server adds `received_at`.
 - Hidden, never deleted, for master data. No delete or update paths for issued bills.
 

@@ -12,7 +12,7 @@ dependencies = [
     "django-htmx>=1.23,<2",
     "django-stubs-ext>=5.1",
     # Printer logos and Tamil lines drawn as images for ESC/POS printers (M5).
-    "pillow>=11,<13",
+    "pillow>=13,<14",
 ]
 
 [project.optional-dependencies]

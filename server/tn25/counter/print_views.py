@@ -8,13 +8,13 @@ sees "Not printed" within seconds wherever they are.
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from django import forms
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse
-from django.utils.http import url_has_allowed_host_and_scheme
+from django.urls import Resolver404, resolve, reverse
 from django.utils.translation import gettext as _
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
@@ -32,10 +32,18 @@ from tn25.printing.transports import PrinterError, windows_printers
 
 
 def _back(request: HttpRequest, fallback: str) -> HttpResponse:
-    target = request.POST.get("next", "")
-    if not url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()}):
-        target = fallback
-    return redirect(target)
+    """Back to the counter page the form was on, rebuilt from our own URLs, never elsewhere."""
+    parts = urlsplit(request.POST.get("next", ""))
+    if parts.scheme or parts.netloc:
+        return redirect(fallback)
+    try:
+        match = resolve(parts.path)
+    except Resolver404:
+        return redirect(fallback)
+    if not (match.url_name or "").startswith("counter-"):
+        return redirect(fallback)
+    target = reverse(match.url_name, args=match.args, kwargs=match.kwargs)
+    return redirect(target + ("?queued=1" if parts.query == "queued=1" else ""))
 
 
 def status_context(desk: Desk) -> dict[str, Any]:
@@ -78,8 +86,18 @@ def print_again(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
     fallback = reverse("counter-recent")
     if request.POST.get("kind") == "credit":
         note = get_object_or_404(CreditNote, pk=pk, counter=desk.counter)
-        print_queue.enqueue("bill", PrintJob.Kind.CREDIT_NOTE, note.pk)
-        return _back(request, reverse("counter-bill", args=[note.bill_id]) + "?queued=1")
+        page = reverse("counter-bill", args=[note.bill_id])
+        if print_queue.enqueue("bill", PrintJob.Kind.CREDIT_NOTE, note.pk) is None:
+            return redirect(f"{page}?credit={note.pk}")  # page mode: print from the window
+        audit.record(
+            desk.business.pk,
+            "credit_note.reprinted",
+            note,
+            staff=desk.cashier,
+            counter=desk.counter,
+            after={"number": note.number},
+        )
+        return redirect(page + "?queued=1")
     found = get_object_or_404(Bill, pk=pk, counter=desk.counter)
     if not reprint_allowed(request, desk, found):
         return HttpResponse(_("Bills from earlier shifts are reprinted with the owner PIN."))
@@ -194,12 +212,12 @@ def printer(request: HttpRequest, desk: Desk, role: str) -> HttpResponse:
             current.delete()
             _audit(desk, approver, role, before, {})
         return redirect(reverse("counter-printers") + "?saved=1")
+    before = _snapshot(current)  # validating the form changes ``current`` in place
     form = PrinterForm(request.POST, instance=current or PrinterProfile(role=role))
     if not form.is_valid():
         return _setup_page(request, desk, forms={role: form})
     if approver is None:
         return _setup_page(request, desk, forms={role: form}, error=error)
-    before = _snapshot(current)
     saved = form.save(commit=False)
     if role == PrinterProfile.Role.KITCHEN:
         saved.drawer = False

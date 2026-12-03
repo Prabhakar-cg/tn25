@@ -11,7 +11,7 @@ from __future__ import annotations
 from PIL import Image
 
 from tn25.printing import raster
-from tn25.printing.doc import Feed, Line, Logo, Rule, Text
+from tn25.printing.doc import PLAIN, Feed, Line, Logo, Rule, Text, clean
 
 ESC = b"\x1b"
 GS = b"\x1d"
@@ -21,23 +21,10 @@ CUT = GS + b"V\x42\x03"  # feed 3 lines, then a partial cut
 DRAWER = ESC + b"p\x00\x19\xfa"  # pin 2, 50 ms on, 500 ms off
 FEED_BEFORE_TEAR = 4
 
-# Characters the layout may use that code page 437 lacks, with what to print instead.
-PLAIN = str.maketrans(
-    {
-        "\N{INDIAN RUPEE SIGN}": "Rs",
-        "\N{MINUS SIGN}": "-",
-        "\N{EN DASH}": "-",
-        "\N{EM DASH}": "-",
-        "\N{MULTIPLICATION SIGN}": "x",
-        "\N{MIDDLE DOT}": "-",
-        "\N{RIGHT SINGLE QUOTATION MARK}": "'",
-    }
-)
-
 
 def printable(text: str) -> str | None:
     """``text`` as the printer's ASCII, or None when it has to be drawn as an image."""
-    plain = text.translate(PLAIN)
+    plain = clean(text).translate(PLAIN)
     return plain if plain.isascii() else None
 
 
@@ -62,7 +49,10 @@ def image(picture: Image.Image, align: str = "center") -> bytes:
 def _text(line: Text, columns: int, dots: int) -> bytes:
     plain = printable(line.text)
     if plain is None:
-        return image(raster.text_image(line.text, dots, big=line.big, align=line.align), "left")
+        drawn = raster.text_image(
+            clean(line.text), dots, big=line.big, bold=line.bold, align=line.align
+        )
+        return image(drawn, "left")
     out = ESC + b"a" + bytes([ALIGN[line.align]])
     out += ESC + b"E" + (b"\x01" if line.bold else b"\x00")
     out += GS + b"!" + (b"\x11" if line.big else b"\x00")
