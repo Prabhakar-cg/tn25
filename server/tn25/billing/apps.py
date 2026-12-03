@@ -4,8 +4,9 @@ from django.apps import AppConfig
 from django.db import connection
 from django.db.models.signals import post_migrate
 
-# Issued bills, their lines and payments are tax records: never changed or deleted (Principle
-# III). The models refuse it; these triggers make the database refuse it too.
+# Issued bills, their lines and payments, cancels, credit notes, cash outs, cash counts and day
+# events are tax and cash records: never changed or deleted (Principle III). The models refuse
+# it; these triggers make the database refuse it too.
 _POSTGRES = """
 CREATE OR REPLACE FUNCTION tn25_bill_immutable() RETURNS trigger AS $$
 BEGIN
@@ -23,9 +24,20 @@ _SQLITE = (
 
 
 def immutable_tables() -> list[str]:
-    from tn25.billing.models import Bill, BillLine, Payment
+    from tn25.billing import models as m
 
-    return [model._meta.db_table for model in (Bill, BillLine, Payment)]
+    guarded = (
+        m.Bill,
+        m.BillLine,
+        m.Payment,
+        m.BillCancel,
+        m.CreditNote,
+        m.CreditNoteLine,
+        m.CashOut,
+        m.CashCount,
+        m.DayEvent,
+    )
+    return [model._meta.db_table for model in guarded]
 
 
 def install_triggers(**kwargs: Any) -> None:

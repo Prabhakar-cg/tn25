@@ -39,8 +39,8 @@ from tn25.billing.models import (
 )
 from tn25.billing.models import sold_out_keys as _sold_out_keys
 from tn25.billing.services import BillingError, issue_bill, packing_name, record_payment
+from tn25.billing.shifts import counter_day
 from tn25.business.models import Business, Staff
-from tn25.core.businessday import business_day
 from tn25.core.money import rupees_to_paise
 from tn25.counter import cashier as desks
 from tn25.counter.cashier import Desk, cashier_view
@@ -52,6 +52,7 @@ from tn25.seating.models import Table
 SESSION_ORDER = "order_id"
 SESSION_TYPE = "bill_type"
 SESSION_TABLE = "table_id"  # the table open on the billing screen; none means walk-in
+SESSION_REPRINT = "reprint_ok"  # bills from earlier shifts the owner allowed to print once
 _CODE = re.compile(r"^([^\s*]+)\s*(?:\*\s*(\d+))?$")
 
 
@@ -129,7 +130,7 @@ def shift_open(request: HttpRequest, desk: Desk) -> HttpResponse:
                 shift = Shift.objects.create(
                     business=desk.business,
                     counter=desk.counter,
-                    business_day=business_day(now, desk.business.day_cutoff),
+                    business_day=counter_day(desk.counter, now, desk.business.day_cutoff),
                     opened_by=desk.cashier,
                     opening_cash=form.cleaned_data["opening_cash"],
                     created_at=now,
@@ -145,7 +146,13 @@ def shift_open(request: HttpRequest, desk: Desk) -> HttpResponse:
         except IntegrityError:
             pass  # another tab opened this counter's shift a moment earlier: use that one
         return redirect("counter-billing")
-    return render(request, "counter/shift_open.html", {"desk": desk, "form": form})
+    from tn25.counter.shift_views import shift_open_extra
+
+    return render(
+        request,
+        "counter/shift_open.html",
+        {"desk": desk, "form": form, "config": desk.config, **shift_open_extra(request, desk)},
+    )
 
 
 # Menu and order --------------------------------------------------------------------------
@@ -193,11 +200,9 @@ def _item_buttons(item: MenuItem, sold_out: set[tuple[Any, Any]]) -> list[Button
 
 
 def _today(desk: Desk) -> Any:
-    return (
-        desk.shift.business_day
-        if desk.shift
-        else business_day(timezone.now(), desk.business.day_cutoff)
-    )
+    if desk.shift is not None:
+        return desk.shift.business_day
+    return counter_day(desk.counter, timezone.now(), desk.business.day_cutoff)
 
 
 def _sold_out(desk: Desk) -> set[tuple[Any, Any]]:
@@ -256,7 +261,7 @@ def _table_bill(table: Table | None) -> Bill | None:
     taken = taking_order(table)
     if taken is None or taken.status != Order.Status.BILLED:
         return None
-    return Bill.objects.filter(order=taken).first()
+    return Bill.objects.filter(order=taken, cancellation__isnull=True).first()
 
 
 def _panel(request: HttpRequest, desk: Desk, **extra: Any) -> dict[str, Any]:
@@ -271,7 +276,12 @@ def _panel(request: HttpRequest, desk: Desk, **extra: Any) -> dict[str, Any]:
             order.bill_type if order else request.session.get(SESSION_TYPE, BillType.GENERAL)
         )
     composition = desk.business.gst_scheme == Business.GstScheme.COMPOSITION
-    amounts = calc.bill_amounts([given for _, given in bill_inputs(lines)], bill_type, composition)
+    amounts = calc.bill_amounts(
+        [given for _, given in bill_inputs(lines)],
+        bill_type,
+        composition,
+        order.discount if order else None,
+    )
     rounds: dict[Any, int | None] = {}
     if order is not None:
         rounds = dict(
@@ -359,7 +369,10 @@ def _add(
                 "This table's bill is printed. To add items, the bill must be cancelled "
                 "with the owner PIN."
             )
-        order = _order(request, desk, create=True)
+        order = _order(request, desk)
+        if order is None and desk.paused:
+            return _("New orders are paused. The owner resumes them with their PIN.")
+        order = order or _order(request, desk, create=True)
         assert order is not None
         line = (
             order.lines.filter(
@@ -794,7 +807,8 @@ def tables(request: HttpRequest, desk: Desk) -> HttpResponse:
     bills = {
         bill.order_id: bill
         for bill in Bill.objects.filter(
-            order__in=[o for o in orders.values() if o.status == "billed"]
+            order__in=[o for o in orders.values() if o.status == "billed"],
+            cancellation__isnull=True,
         )
     }
     lines_of: dict[Any, list[OrderLine]] = {}
@@ -814,7 +828,7 @@ def tables(request: HttpRequest, desk: Desk) -> HttpResponse:
             else:
                 state = "ordering"
                 inputs = [given for _, given in bill_inputs(lines_of.get(order.pk, []))]
-                total = calc.bill_amounts(inputs, BillType.TABLE, composition).total
+                total = calc.bill_amounts(inputs, BillType.TABLE, composition, order.discount).total
         area = areas.setdefault(table.area_id, {"area": table.area, "tables": []})
         area["tables"].append({"table": table, "state": state, "total": total, "minutes": minutes})
     printed = _bill(desk, request.GET.get("print"))
@@ -866,8 +880,7 @@ def kitchen_print(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
 @cashier_view(needs_shift=False)
 def bill_print(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
     bill = get_object_or_404(Bill, pk=pk, counter=desk.counter)
-    if desk.shift is None or bill.shift_id != desk.shift.pk:
-        # Reprints from earlier shifts need the owner PIN (M4).
+    if not reprint_allowed(request, desk, bill):
         return HttpResponse(_("Bills from earlier shifts are reprinted with the owner PIN."))
     # The first print of a bill is recorded as bill.printed; every later request for it,
     # including a refresh of the billing screen, is a reprint and recorded as one.
@@ -899,16 +912,33 @@ def bill_print(request: HttpRequest, desk: Desk, pk: UUID) -> HttpResponse:
                     "quantity": bl.quantity,
                     "unit_price": bl.unit_price,
                     "amount": bl.unit_price * bl.quantity,
+                    "discount": bl.discount,
                 }
                 for bl in bill.lines.all()
             ],
             "payment": bill.payments.first(),
+            "duplicate": printed_before,
+            "cancel": getattr(bill, "cancellation", None),
             "ticket": _ticket(desk, request.GET.get("kot")),
             "by_rate": _by_rate(bill),
             "width": desk.config.paper_width_mm,
             "auto": request.GET.get("auto") == "1",
         },
     )
+
+
+def reprint_allowed(request: HttpRequest, desk: Desk, found: Bill) -> bool:
+    """Whether ``found`` may print now: this shift's bill, or one the owner just allowed.
+
+    An allowed bill from an earlier shift prints once; another copy needs the PIN again.
+    """
+    if desk.shift is not None and found.shift_id == desk.shift.pk:
+        return True
+    allowed = request.session.get(SESSION_REPRINT, [])
+    if str(found.pk) not in allowed:
+        return False
+    request.session[SESSION_REPRINT] = [one for one in allowed if one != str(found.pk)]
+    return True
 
 
 def _by_rate(bill: Bill) -> list[dict[str, int]]:
@@ -933,7 +963,12 @@ def _by_rate(bill: Bill) -> list[dict[str, int]]:
 @cashier_view()
 def recent(request: HttpRequest, desk: Desk) -> HttpResponse:
     assert desk.shift is not None
-    bills = Bill.objects.filter(shift=desk.shift).order_by("-sequence")[:50]
+    bills = (
+        Bill.objects.filter(shift=desk.shift)
+        .select_related("cancellation")
+        .prefetch_related("payments")
+        .order_by("-sequence")[:50]
+    )
     return render(
         request, "counter/recent.html", {"desk": desk, "bills": bills, "config": desk.config}
     )

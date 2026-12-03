@@ -18,6 +18,7 @@ from django.db.models import F, Q
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect
 from django.utils import timezone
+from django.utils.translation import gettext as _
 
 from tn25.audit import log as audit
 from tn25.billing.models import Shift
@@ -41,6 +42,16 @@ class Desk:
         self.counter = counter
         self.cashier = cashier
         self.shift = Shift.objects.filter(counter=self.counter, status=Shift.Status.OPEN).first()
+        self._paused: bool | None = None
+
+    @property
+    def paused(self) -> bool:
+        """New orders are stopped by the owner (FR-013c); asked once per request."""
+        if self._paused is None:
+            from tn25.billing.shifts import paused
+
+            self._paused = paused(self.counter)
+        return self._paused
 
 
 def paired(config: CounterConfig) -> tuple[Business, Counter] | None:
@@ -76,7 +87,7 @@ def try_pin(config: CounterConfig, counter: Counter, staff: Staff, pin: str) -> 
             return False  # locked, by this attempt's neighbour or earlier
         config.pin_failures, config.pin_locked_until = 0, None
         return True
-    for _ in range(MAX_PIN_FAILURES):  # retried only when another attempt changed the count
+    for _attempt in range(MAX_PIN_FAILURES):  # retried only when another attempt changed the count
         with transaction.atomic():
             locking = rows.filter(unlocked, pin_failures__gte=MAX_PIN_FAILURES - 1)
             if locking.update(pin_failures=0, pin_locked_until=now + PIN_LOCK):
@@ -105,6 +116,16 @@ def owner_approval(config: CounterConfig, counter: Counter, pin: str) -> Staff |
     if try_pin(config, counter, owner, pin):
         return owner
     return None
+
+
+def approve(desk: Desk, pin: str) -> tuple[Staff | None, str]:
+    """``(owner, "")`` when ``pin`` is an owner's, else ``(None, message for the cashier)``."""
+    approver = owner_approval(desk.config, desk.counter, pin)
+    if approver is not None:
+        return approver, ""
+    if pin_locked(desk.config):
+        return None, _("Too many wrong PINs. Try again in 5 minutes.")
+    return None, _("Wrong owner PIN.")
 
 
 def sign_in(request: HttpRequest, staff: Staff) -> None:

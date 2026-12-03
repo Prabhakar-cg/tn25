@@ -1,0 +1,24 @@
+{% extends "owner/base.html" %}{% load i18n tn25 %}
+{% block title %}{% translate "Shifts" %}{% endblock %}
+{% block content %}
+<h1>{% translate "Shifts" %}</h1>
+<p class="muted">{% translate "Each shift's cash count, as the counter sent it. A difference below zero means the drawer was short." %}</p>
+<div class="panel">
+<table class="list">
+  <tr><th>{% translate "Day" %}</th><th>{% translate "Counter" %}</th><th>{% translate "Opened" %}</th><th>{% translate "Closed" %}</th><th class="num">{% translate "Expected" %}</th><th class="num">{% translate "Counted" %}</th><th class="num">{% translate "Difference" %}</th><th>{% translate "Reason" %}</th></tr>
+  {% for shift in shifts %}
+  <tr><td><a href="{% url 'owner-bills' %}?day={{ shift.business_day|date:'Y-m-d' }}">{{ shift.business_day|date:"D j M" }}</a></td><td>{{ shift.counter.name }}</td>
+    <td>{{ shift.created_at|date:"H:i" }} {{ shift.opened_by.name }}</td>
+    <td>{% if shift.closed_at %}{{ shift.closed_at|date:"H:i" }} {{ shift.closed_by.name }}{% else %}<span class="tag">{% translate "Open" %}</span>{% endif %}</td>
+    {% if shift.count %}
+    <td class="num">{{ shift.count.expected|inr }}</td><td class="num">{{ shift.count.counted|inr }}</td>
+    <td class="num">{% if shift.count.difference < 0 %}<strong class="bad-text">{% translate "Short" %} {{ shift.count.difference|inr|cut:"-" }}</strong>{% elif shift.count.difference > 0 %}{% translate "Over" %} {{ shift.count.difference|inr }}{% else %}{{ shift.count.difference|inr }}{% endif %}</td>
+    <td>{{ shift.count.reason }}</td>
+    {% else %}<td></td><td></td><td></td><td></td>{% endif %}
+  </tr>
+  {% empty %}
+  <tr><td colspan="8" class="muted">{% translate "No shifts yet." %}</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% endblock %}

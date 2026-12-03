@@ -19,7 +19,7 @@ from django.utils.translation import gettext_lazy
 from django.views.decorators.http import require_POST
 
 from tn25.counter.client import SyncError, fetch_ca
-from tn25.counter.models import CounterConfig
+from tn25.counter.models import CounterConfig, OutboxEntry
 from tn25.counter.sync import complete_pairing, pull
 from tn25.sync.api import ca_fingerprint
 
@@ -135,4 +135,8 @@ def sync_now(request: HttpRequest) -> HttpResponse:
     config = CounterConfig.load()
     config.sync_requested = True
     config.save(update_fields=["sync_requested"])
+    # Records the server refused go back in the queue: the usual cause is a server running
+    # older code than the counter (seen in the M3 trial), which is fixed by updating it. A
+    # record refused again is set aside again, so pressing this never loses anything.
+    OutboxEntry.objects.filter(rejected_at__isnull=False).update(rejected_at=None, error="")
     return render(request, "counter/_status.html", {"config": config})
