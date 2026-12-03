@@ -51,10 +51,11 @@ def push(client, business, sent):
         assert {r["status"] for r in response.json()["results"]} == {"accepted"}
 
 
-def test_m6_trial_dashboard_equals_the_counters_day_report(client, desk):  # noqa: F811
-    business, counter = desk["business"], desk["counter"]
+def run_trial(client, kit):
+    """The M6 trial on the counter, pushed to the server. Returns the counter's day report."""
+    business, counter = kit["business"], kit["counter"]
     with counter_mode, transaction.atomic():
-        client.post("/counter/login/", {"staff": str(desk["cashier"].pk), "pin": "4321"})
+        client.post("/counter/login/", {"staff": str(kit["cashier"].pk), "pin": "4321"})
         client.post("/counter/shift/open/", {"opening_cash": "1000"})
         add(client, "5*2")
         discount(client, "10")
@@ -78,12 +79,18 @@ def test_m6_trial_dashboard_equals_the_counters_day_report(client, desk):  # noq
                     {f"q-{dosa.pk}": "1", "reason": "Cold", "pin": OWNER_PIN})  # fmt: skip
         day = first.business_day
         on_counter = shifts.day_report(counter, day)
-        figures = (on_counter.bills, on_counter.total, on_counter.discounts, on_counter.refunds)
         assert on_counter.bills == 19 and on_counter.refunds == 4726
         sent = [entry.as_payload() for entry in OutboxEntry.objects.order_by("seq")]
         transaction.set_rollback(True)  # the counter's rows lived only on the laptop
 
     push(client, business, sent)
+    return day, on_counter
+
+
+def test_m6_trial_dashboard_equals_the_counters_day_report(client, desk):  # noqa: F811
+    business = desk["business"]
+    day, on_counter = run_trial(client, desk)
+    figures = (on_counter.bills, on_counter.total, on_counter.discounts, on_counter.refunds)
     seen = sales.day_sales(business, day)
     assert (seen.report.bills, seen.report.total, seen.report.discounts, seen.report.refunds) == (
         figures

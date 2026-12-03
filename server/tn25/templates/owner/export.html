@@ -1,0 +1,17 @@
+{% extends "owner/base.html" %}{% load i18n %}
+{% block title %}{% translate "Export" %}{% endblock %}
+{% block content %}
+<h1>{% translate "Export for the accountant" %}</h1>
+<p class="muted">{% translate "Bills and a GST summary as CSV files that open in Excel. Dates are business days, as on the counter's day report. Cancelled bills are listed but left out of the GST summary; credit notes are taken off." %}</p>
+<p class="inline-row">
+  {% for label, start, end in quick %}<a class="button secondary small" href="?start={{ start|date:'Y-m-d' }}&amp;end={{ end|date:'Y-m-d' }}">{{ label }}</a>{% endfor %}
+</p>
+<form method="get" class="audit-filters panel" id="export-form">
+  <p><label for="e-start">{% translate "From" %}</label><input id="e-start" type="date" name="start" value="{{ chosen.start|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required></p>
+  <p><label for="e-end">{% translate "To" %}</label><input id="e-end" type="date" name="end" value="{{ chosen.end|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required></p>
+  {% if counters|length > 1 %}<p><label for="e-counter">{% translate "Counter" %}</label><select id="e-counter" name="counter"><option value="">{% translate "All counters" %}</option>{% for counter in counters %}<option value="{{ counter.pk }}"{% if counter == chosen.counter %} selected{% endif %}>{{ counter.name }}</option>{% endfor %}</select></p>{% endif %}
+  <p><button type="submit" formaction="{% url 'owner-export-file' 'bills' %}">{% translate "Download bills" %}</button></p>
+  <p><button type="submit" class="secondary" formaction="{% url 'owner-export-file' 'gst' %}">{% if composition %}{% translate "Download turnover" %}{% else %}{% translate "Download GST summary" %}{% endif %}</button></p>
+</form>
+<p class="muted">{% translate "Each download is recorded in the audit list." %}</p>
+{% endblock %}

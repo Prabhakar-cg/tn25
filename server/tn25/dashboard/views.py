@@ -16,7 +16,8 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import IntegrityError, models, transaction
-from django.http import Http404, HttpRequest, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse, StreamingHttpResponse
+from django.http.response import HttpResponseBase
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.translation import gettext as _
@@ -27,21 +28,21 @@ from tn25.billing.models import Bill, CreditNote, Shift, sold_out_keys
 from tn25.business.models import Business, Counter, Outlet, Staff
 from tn25.core import rls
 from tn25.core.businessday import business_day
-from tn25.dashboard import audit_list, forms, sales
+from tn25.dashboard import audit_list, exports, forms, sales
 from tn25.menu.models import Category, MenuItem
 from tn25.seating.models import Area, Table
 from tn25.sync.api import ca_fingerprint, server_ca_pem
 from tn25.sync.models import PAIRING_LIFETIME, DeviceToken, Pairing, digest, normalise_code
 
-View = Callable[..., HttpResponse]
+View = Callable[..., HttpResponseBase]
 
 
-def owner_view(view: Callable[..., HttpResponse]) -> View:
+def owner_view(view: Callable[..., HttpResponseBase]) -> View:
     """Login required, server mode only, and the owner must have set up a business."""
 
     @wraps(view)
     @login_required
-    def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+    def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
         if settings.IS_COUNTER:
             raise Http404
         business_id = getattr(request, "business_id", None)
@@ -568,3 +569,58 @@ def audit_events(request: HttpRequest, business: Business) -> HttpResponse:
             "counters": Counter.objects.filter(business=business).order_by("name"),
         },
     )
+
+
+def _export_range(request: HttpRequest, business: Business) -> exports.Range | None:
+    today = business_day(timezone.now(), business.day_cutoff)
+    try:
+        start = date.fromisoformat(request.GET.get("start", ""))
+        end = date.fromisoformat(request.GET.get("end", ""))
+    except ValueError:
+        return None
+    if start > end:
+        return None
+    counter = audit_list.parse_filters(request.GET, business, today).counter
+    return exports.Range(start=start, end=min(end, today), counter=counter)
+
+
+@owner_view
+def export(request: HttpRequest, business: Business) -> HttpResponse:
+    """Download bills and a GST summary for the accountant (FR-036, T632)."""
+    today = business_day(timezone.now(), business.day_cutoff)
+    chosen = _export_range(request, business) or exports.Range(today.replace(day=1), today)
+    return render(
+        request,
+        "owner/export.html",
+        {
+            "chosen": chosen,
+            "today": today,
+            "quick": exports.quick_ranges(today),
+            "counters": Counter.objects.filter(business=business).order_by("name"),
+            "composition": business.gst_scheme == Business.GstScheme.COMPOSITION,
+        },
+    )
+
+
+@owner_view
+def export_download(request: HttpRequest, business: Business, kind: str) -> HttpResponseBase:
+    if kind not in ("bills", "gst"):
+        raise Http404
+    chosen = _export_range(request, business)
+    if chosen is None:
+        messages.warning(request, _("Choose a start date on or before the end date."))
+        return redirect("owner-export")
+    rows = exports.bill_rows if kind == "bills" else exports.gst_rows
+    audit.record(
+        business.id,
+        "export.downloaded",
+        None,
+        user=request.user,
+        counter=chosen.counter,
+        after={"file": kind, "from": chosen.start.isoformat(), "to": chosen.end.isoformat()},
+    )
+    response = StreamingHttpResponse(
+        exports.stream(rows(business, chosen)), content_type="text/csv; charset=utf-8"
+    )
+    response["Content-Disposition"] = f'attachment; filename="{chosen.filename(kind)}"'
+    return response

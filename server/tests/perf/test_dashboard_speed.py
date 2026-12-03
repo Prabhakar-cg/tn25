@@ -94,3 +94,22 @@ def test_dashboard_pages_stay_fast_with_a_year_of_bills(client, business):
     report = {name: round(max(runs), 1) for name, runs in results.items()}
     print("slowest ms:", report)
     assert all(slowest < LIMIT_MS for slowest in report.values()), report
+
+
+def test_a_year_of_bills_exports_in_seconds(client, business):
+    """T630: a busy hotel's year (about 100,000 bills) streams as CSV in seconds."""
+    cashier = seed(business)
+    busy_day(business, cashier)
+    client.force_login(business.owner)
+    today = timezone.localdate()
+    query = {"start": (today - timedelta(days=400)).isoformat(), "end": today.isoformat()}
+    began = time.perf_counter()
+    response = client.get("/owner/export/bills.csv", query)
+    lines = sum(chunk.count(b"\n") for chunk in response.streaming_content)
+    bills_s = time.perf_counter() - began
+    began = time.perf_counter()
+    gst = b"".join(client.get("/owner/export/gst.csv", query).streaming_content)
+    gst_s = time.perf_counter() - began
+    print(f"bills.csv: {lines} lines in {bills_s:.1f} s; gst.csv in {gst_s:.2f} s")
+    assert lines > 100_000 and b"Total" in gst
+    assert bills_s < 30 and gst_s < 5
