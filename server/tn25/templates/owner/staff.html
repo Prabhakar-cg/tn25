@@ -3,6 +3,7 @@
 {% block content %}
 <h1>{% translate "Staff" %}</h1>
 <p><a class="button" href="{% url 'owner-staff-add' %}">{% translate "Add cashier" %}</a></p>
+<div class="panel table-scroll">
 <table class="list">
   <tr><th>{% translate "Name" %}</th><th>{% translate "Role" %}</th><th></th></tr>
   {% for person in people %}
@@ -13,4 +14,5 @@
   </tr>
   {% endfor %}
 </table>
+</div>
 {% endblock %}

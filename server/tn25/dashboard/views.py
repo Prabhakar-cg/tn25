@@ -36,6 +36,7 @@ from tn25.sync.api import ca_fingerprint, server_ca_pem
 from tn25.sync.models import PAIRING_LIFETIME, DeviceToken, Pairing, digest, normalise_code
 
 View = Callable[..., HttpResponseBase]
+PAGE_SIZE = 50  # every long owner list is paged (T641)
 
 
 def owner_view(view: Callable[..., HttpResponseBase]) -> View:
@@ -177,11 +178,21 @@ def items(request: HttpRequest, business: Business) -> HttpResponse:
     )
     # Sold-out switches pressed at the counter arrive with the push (T223).
     off = sold_out_keys(business.pk, business_day(timezone.now(), business.day_cutoff))
+    query = request.GET.get("q", "").strip()
+    total = 0
     for category in categories:
+        shown = []
         for item in category.items.all():
+            total += 1
+            if query and not _matches(item, query):
+                continue
             item.sold_out = (item.pk, None) in off  # type: ignore[attr-defined]
             for variant in item.variants.all():
                 variant.sold_out = (item.pk, variant.pk) in off  # type: ignore[attr-defined]
+            shown.append(item)
+        category.shown = shown  # type: ignore[attr-defined]
+    if query:
+        categories = [c for c in categories if c.shown]  # type: ignore[attr-defined]
     form = forms.CategoryForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         category = form.save(commit=False)
@@ -192,8 +203,16 @@ def items(request: HttpRequest, business: Business) -> HttpResponse:
     return render(
         request,
         "owner/items.html",
-        {"categories": categories, "form": form},
+        {"categories": categories, "form": form, "query": query, "searchable": total > 50 or query},
     )
+
+
+def _matches(item: MenuItem, query: str) -> bool:
+    """Search by name, short name or code, including the item's variants (T641)."""
+    needle = query.casefold()
+    texts = [item.name, item.short_name, item.code]
+    texts += [text for v in item.variants.all() for text in (v.name, v.code)]
+    return any(needle in text.casefold() for text in texts if text)
 
 
 @owner_view
@@ -507,12 +526,15 @@ def bills(request: HttpRequest, business: Business) -> HttpResponse:
         .select_related("counter", "cashier", "cancellation")
         .order_by("counter__name", "sequence")
     )
+    page = Paginator(day_bills, PAGE_SIZE).get_page(request.GET.get("page"))
     return render(
         request,
         "owner/bills.html",
         {
-            "bills": day_bills,
+            "bills": page.object_list,
+            "page": page,
             "day": day,
+            "day_iso": day.isoformat(),
             "today": today,
             "previous": day - timedelta(days=1),
             "next": day + timedelta(days=1) if day < today else None,
@@ -546,9 +568,10 @@ def shifts(request: HttpRequest, business: Business) -> HttpResponse:
     rows = (
         Shift.objects.filter(business=business)
         .select_related("counter", "opened_by", "closed_by", "count")
-        .order_by("-created_at")[:100]
+        .order_by("-created_at")
     )
-    return render(request, "owner/shifts.html", {"shifts": rows})
+    page = Paginator(rows, PAGE_SIZE).get_page(request.GET.get("page"))
+    return render(request, "owner/shifts.html", {"shifts": page.object_list, "page": page})
 
 
 @owner_view

@@ -3,14 +3,17 @@
 {% block content %}
 <h1>{% translate "Menu" %}</h1>
 <p class="inline-row"><a class="button" href="{% url 'owner-item-add' %}">{% translate "Add item" %}</a> <a class="button secondary" href="{% url 'owner-menu-import' %}">{% translate "Import from a CSV file" %}</a></p>
+{% if searchable %}
+<form method="get" class="inline-row"><p><input type="search" name="q" value="{{ query }}" placeholder="{% translate 'Search by name or code' %}" aria-label="{% translate 'Search the menu' %}"></p><p><button type="submit" class="secondary">{% translate "Search" %}</button></p>{% if query %}<p><a href="?">{% translate "Show all" %}</a></p>{% endif %}</form>
+{% endif %}
 {% for category in categories %}
-<div class="panel">
+<div class="panel table-scroll">
   <h2>{{ category.name }} {% if category.hidden %}<span class="muted">({% translate "hidden" %})</span>{% endif %}
     <a href="{% url 'owner-category' category.pk %}" class="muted">{% translate "edit" %}</a>
     {% include "owner/_hide_button.html" with kind="category" obj=category %}</h2>
   <table class="list">
     <tr><th>{% translate "Code" %}</th><th>{% translate "Item" %}</th><th class="num">{% translate "Price" %}</th><th class="num">{% translate "GST" %}</th><th></th></tr>
-    {% for item in category.items.all %}
+    {% for item in category.shown %}
     <tr class="{% if item.hidden %}hidden-row{% endif %}">
       <td>{{ item.code }}</td>
       <td><a href="{% url 'owner-item' item.pk %}">{{ item.name }}</a>{% if item.hidden %} ({% translate "hidden" %}){% endif %}{% if item.sold_out %} <strong class="sold-out">{% translate "sold out" %}</strong>{% endif %}
@@ -23,6 +26,8 @@
     {% endfor %}
   </table>
 </div>
+{% empty %}
+<div class="panel">{% if query %}<p class="muted">{% blocktranslate %}No items match "{{ query }}".{% endblocktranslate %}</p>{% else %}<p>{% translate "Your menu is empty. Add a category below and then its items, or import the whole menu from a CSV file." %}</p><p><a class="button secondary" href="{% url 'owner-menu-import' %}">{% translate "Import from a CSV file" %}</a></p>{% endif %}</div>
 {% endfor %}
 <form method="post" class="panel">{% csrf_token %}
   <h2>{% translate "Add category" %}</h2>

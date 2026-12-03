@@ -3,7 +3,7 @@
 {% block content %}
 <h1>{% translate "Shifts" %}</h1>
 <p class="muted">{% translate "Each shift's cash count, as the counter sent it. A difference below zero means the drawer was short." %}</p>
-<div class="panel">
+<div class="panel table-scroll">
 <table class="list">
   <tr><th>{% translate "Day" %}</th><th>{% translate "Counter" %}</th><th>{% translate "Opened" %}</th><th>{% translate "Closed" %}</th><th class="num">{% translate "Expected" %}</th><th class="num">{% translate "Counted" %}</th><th class="num">{% translate "Difference" %}</th><th>{% translate "Reason" %}</th><th></th></tr>
   {% for shift in shifts %}
@@ -21,5 +21,6 @@
   <tr><td colspan="9" class="muted">{% translate "No shifts yet." %}</td></tr>
   {% endfor %}
 </table>
+{% include "owner/_pager.html" %}
 </div>
 {% endblock %}

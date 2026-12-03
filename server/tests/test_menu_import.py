@@ -129,3 +129,22 @@ def test_a_500_item_file(owner_client, business):
     assert "Add 500" in page
     owner_client.post("/owner/menu/import/", {"confirm": "1"})
     assert MenuItem.objects.filter(business=business).count() == 500
+
+
+def test_m6_trial_a_50_item_menu_reaches_the_counter(client, business):
+    """T650: import 50 items, then the counter's next pull brings every one of them."""
+    from .test_sync_api import make_pairing, pair, pull
+
+    make_pairing(business)
+    token = pair(client).json()["token"]
+    cursor = pull(client, token).json()["cursor"]
+    client.force_login(business.owner)
+    rows = [f"Category {n % 5},Dish {n},{n + 1},{50 + n},5,,\n" for n in range(49)]
+    rows.append("Biryani,பிரியாணி,99,,5,Half:120; Full:200,15\n")
+    assert "Add 50" in upload(client, HEADER + "".join(rows)).content.decode()
+    client.post("/owner/menu/import/", {"confirm": "1"})
+    records = pull(client, token, cursor=cursor).json()["records"]
+    items = {r["fields"]["name"] for r in records if r["model"] == "menu.MenuItem"}
+    assert len(items) == 50 and "பிரியாணி" in items
+    assert sum(r["model"] == "menu.Variant" for r in records) == 2
+    assert sum(r["model"] == "menu.Category" for r in records) == 6
