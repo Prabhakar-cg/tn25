@@ -135,13 +135,15 @@ def test_outbox_keeps_parents_first_and_the_server_takes_it_all(client, business
         make_pairing(business)
         token = pair(client).json()["token"]
         for start in range(0, len(payloads), 7):  # small batches: parents in earlier ones
+            batch = payloads[start : start + 7]
             response = client.post(
                 "/api/sync/push",
-                {"entries": payloads[start : start + 7]},
+                {"entries": batch},
                 content_type="application/json",
                 HTTP_AUTHORIZATION=f"Device {token}",
             )
             assert response.status_code == 200, response.content
             results = response.json()["results"]
-            assert {r["status"] for r in results} <= {"accepted"}, results
+            assert sorted(r["id"] for r in results) == sorted(p["id"] for p in batch), results
+            assert all(r["status"] == "accepted" for r in results), results
         transaction.set_rollback(True)  # the next example starts clean

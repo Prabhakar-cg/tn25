@@ -95,6 +95,7 @@ def issue_bill(
         order = Order.objects.select_for_update().get(pk=order.pk)
         if order.status != Order.Status.OPEN:
             raise BillingError(_("This order has already been billed."))
+        shift = Shift.objects.select_for_update().get(pk=shift.pk)  # a close may have just run
         if shift.status != Shift.Status.OPEN:
             raise BillingError(_("Open a shift before billing."))
         lines = live_lines(order)

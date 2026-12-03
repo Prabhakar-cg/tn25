@@ -93,7 +93,7 @@
   {% if rows %}
   <div class="ticket-foot">
     <dl class="totals">
-      {% if amounts.discount %}
+      {% if order.discount_kind %}
       <dt>{% translate "Items" %}</dt><dd>{{ amounts.subtotal|inr }}</dd>
       <dt class="discount-row">{% translate "Discount" %} {% if order.discount_kind == "percent" %}{{ order.discount_value|percent }}{% endif %}
         <button type="button" class="link-btn" hx-post="{% url 'counter-discount-clear' %}" hx-vals='{"order": "{{ order.pk }}"}' hx-target="#order" hx-swap="outerHTML" aria-label="{% translate 'Take the discount off' %}">×</button></dt><dd>−{{ amounts.discount|inr }}</dd>

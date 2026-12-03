@@ -14,9 +14,9 @@
       <td class="num">{{ line.quantity }}</td><td class="num">{{ line.unit_price|inr }}</td><td class="num">{{ line.gst_rate_bp|percent }}</td>
       <td class="num">{{ line.taxable|inr }}</td><td class="num">{{ line.cgst|inr }}</td><td class="num">{{ line.sgst|inr }}</td><td class="num">{{ line.total|inr }}</td></tr>
     {% endfor %}
-    {% if bill.discount %}<tr><td>{% translate "Discount (before tax)" %}</td><td></td><td></td><td></td><td class="num">−{{ bill.discount|inr }}</td><td></td><td></td><td></td></tr>{% endif %}
     <tr><th>{% translate "Total" %}</th><td></td><td></td><td></td><td class="num">{{ bill.taxable|inr }}</td><td class="num">{{ bill.cgst|inr }}</td><td class="num">{{ bill.sgst|inr }}</td><th class="num">{{ bill.total|inr }}</th></tr>
   </table>
+  {% if bill.discount %}<p>{% blocktranslate with discount=bill.discount|inr %}Discount before tax: {{ discount }}, already taken off the lines above.{% endblocktranslate %}</p>{% endif %}
   {% if bill.token %}<p>{% blocktranslate with token=bill.token %}Token {{ token }}{% endblocktranslate %}</p>{% endif %}
   {% for payment in payments %}
   <p>{{ payment.get_method_display }}: {{ payment.amount|inr }}{% if payment.received %} · {% translate "received" %} {{ payment.received|inr }} · {% translate "change" %} {{ payment.change|inr }}{% endif %}</p>

@@ -215,6 +215,12 @@ def test_a_discount_can_be_taken_off_without_a_pin(client, on_shift):
     assert AuditEvent.objects.filter(action="order.discount_removed").exists()
 
 
+def test_a_discount_that_rounds_to_nothing_can_still_be_taken_off(client, on_shift):
+    add(client, "1")
+    body = discount(client, "0.01")  # 0.01% of a small bill is less than a paisa
+    assert "Take the discount off" in body
+
+
 # --- cancel (T411) -------------------------------------------------------------------------
 
 
@@ -409,6 +415,8 @@ def test_close_shift_short_needs_a_reason_and_prints_the_report(client, on_shift
     expected = 100000 + 3 * 5250  # ₹1,157.50
     # Counted ₹1,107.50: ₹50 short.
     count = {"n500": "2", "n100": "1", "coins": "7.50"}
+    page = client.post("/counter/shift/close/", {**count, "n500": "²"}).content.decode()
+    assert "Enter how many of each note" in page
     page = client.post("/counter/shift/close/", count).content.decode()
     assert "Write the reason" in page
     assert Shift.objects.get(pk=on_shift["shift"].pk).status == "open"

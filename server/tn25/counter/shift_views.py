@@ -116,7 +116,7 @@ def close(request: HttpRequest, desk: Desk) -> HttpResponse:
     notes: dict[int, int] = {}
     for note, name in NOTE_FIELDS:
         typed = request.POST.get(name, "").strip()
-        if typed and (not typed.isdigit() or len(typed) > 5):
+        if typed and (not typed.isdecimal() or len(typed) > 5):
             return _close_page(request, desk, error=_("Enter how many of each note, like 4."))
         notes[note] = int(typed or 0)
     coins = amount(request.POST.get("coins", "")) or 0
