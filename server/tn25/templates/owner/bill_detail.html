@@ -1,7 +1,9 @@
 {% extends "owner/base.html" %}{% load i18n tn25 %}
 {% block title %}{{ bill.number }}{% endblock %}
 {% block content %}
-<p><a href="{% url 'owner-bills' %}?day={{ bill.business_day|date:'Y-m-d' }}">{% translate "Back to bills" %}</a></p>
+<p class="inline-row"><a href="{% url 'owner-bills' %}?day={{ bill.business_day|date:'Y-m-d' }}">{% translate "Back to bills" %}</a>
+  <a href="{% url 'owner-audit' %}?object={{ bill.pk }}&amp;start={{ bill.business_day|date:'Y-m-d' }}">{% translate "What happened to this bill" %}</a>
+  <a href="{% url 'owner-shifts' %}#shift-{{ bill.shift_id }}">{% translate "Its shift" %}</a></p>
 <h1>{% blocktranslate with number=bill.number %}Bill {{ number }}{% endblocktranslate %}{% if cancel %} <span class="tag bad">{% translate "Cancelled" %}</span>{% endif %}</h1>
 {% if cancel %}<p class="notice warn">{% blocktranslate with who=cancel.approved_by.name when=cancel.created_at|date:"j M Y, H:i" reason=cancel.reason %}Cancelled with {{ who }}'s PIN at {{ when }}. Reason: {{ reason }}{% endblocktranslate %}{% if cancel.refund %} {% blocktranslate with refund=cancel.refund|inr %}{{ refund }} given back from the drawer.{% endblocktranslate %}{% endif %}</p>{% endif %}
 <div class="panel">

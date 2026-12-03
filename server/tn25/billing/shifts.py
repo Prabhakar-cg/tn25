@@ -8,13 +8,12 @@ credited, never cancelled.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from django.db import transaction
-from django.db.models import Max, Sum
+from django.db.models import Count, Max, Sum
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
@@ -22,6 +21,7 @@ from tn25.audit import log as audit
 from tn25.billing.models import (
     Bill,
     BillCancel,
+    BillLine,
     CashCount,
     CashOut,
     CreditNote,
@@ -267,38 +267,36 @@ class Report:
         return sum(out.amount for out in self.cash_outs)
 
 
-def _report(bills: Iterable[Bill], cancels: Any, notes: Any, outs: Any, counter: Counter) -> Report:
+def _report(bills: Any, cancels: Any, notes: Any, outs: Any, counter: Counter | None) -> Report:
+    """Add up in the database, so a busy day costs a few queries, not a row per line (T604)."""
     report = Report()
-    rates: dict[int, RateRow] = {}
-    for bill in bills:
-        if bill.cancelled:
-            continue
-        report.bills += 1
-        report.total += bill.total
-        report.discounts += bill.discount
-        for line in bill.lines.all():
-            row = rates.setdefault(line.gst_rate_bp, RateRow(line.gst_rate_bp))
-            row.taxable += line.taxable
-            row.cgst += line.cgst
-            row.sgst += line.sgst
-    report.by_rate = [rates[key] for key in sorted(rates)]
+    kept = bills.filter(cancellation__isnull=True)
+    sums = kept.aggregate(bills=Count("id"), total=Sum("total"), discounts=Sum("discount"))
+    report.bills = sums["bills"]
+    report.total = sums["total"] or 0
+    report.discounts = sums["discounts"] or 0
+    report.by_rate = [
+        RateRow(row["gst_rate_bp"], row["taxable"], row["cgst"], row["sgst"])
+        for row in BillLine.objects.filter(bill__in=kept)
+        .values("gst_rate_bp")
+        .annotate(taxable=Sum("taxable"), cgst=Sum("cgst"), sgst=Sum("sgst"))
+        .order_by("gst_rate_bp")
+    ]
     report.cancels = list(cancels.select_related("bill", "approved_by"))
     report.credit_notes = list(notes.select_related("bill", "approved_by"))
     report.cash_outs = list(outs.select_related("staff"))
-    report.carried = list(
-        Order.objects.filter(
-            counter=counter, status=Order.Status.OPEN, table__isnull=False
-        ).select_related("table")
-    )
+    if counter is not None:
+        report.carried = list(
+            Order.objects.filter(
+                counter=counter, status=Order.Status.OPEN, table__isnull=False
+            ).select_related("table")
+        )
     return report
 
 
 def shift_report(shift: Shift) -> Report:
-    bills = (
-        Bill.objects.filter(shift=shift).select_related("cancellation").prefetch_related("lines")
-    )
     return _report(
-        bills,
+        Bill.objects.filter(shift=shift),
         BillCancel.objects.filter(shift=shift),
         CreditNote.objects.filter(shift=shift),
         CashOut.objects.filter(shift=shift),
@@ -307,14 +305,21 @@ def shift_report(shift: Shift) -> Report:
 
 
 def day_report(counter: Counter, day: date) -> Report:
-    shifts = Shift.objects.filter(counter=counter, business_day=day)
-    bills = (
-        Bill.objects.filter(counter=counter, business_day=day)
-        .select_related("cancellation")
-        .prefetch_related("lines")
-    )
+    return sales_report(counter.business_id, day, counter)
+
+
+def sales_report(business_id: Any, day: date, counter: Counter | None = None) -> Report:
+    """A business day's figures for one counter, or for every counter of the business.
+
+    The counter's day report and the owner's dashboard both come from here, so they add up
+    bills, cancels and refunds the same way and agree to the paisa (SC-003).
+    """
+    scope: dict[str, Any] = {"business_id": business_id, "business_day": day}
+    if counter is not None:
+        scope["counter"] = counter
+    shifts = Shift.objects.filter(**scope)
     return _report(
-        bills,
+        Bill.objects.filter(**scope),
         BillCancel.objects.filter(shift__in=shifts),
         CreditNote.objects.filter(shift__in=shifts),
         CashOut.objects.filter(shift__in=shifts),

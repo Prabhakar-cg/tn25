@@ -550,33 +550,33 @@ Decided 2026-12-03 (by Claude, from the spec and plan; Prabha can change any of 
 
 ### Dashboard (US8)
 
-- [ ] T601 [US8] Today's sales for the business, from synced bills: total, bills, average
+- [x] T601 [US8] Today's sales for the business, from synced bills: total, bills, average
   bill, sales by hour, top 10 items by quantity and amount, payment by method (cash only in
   phase 1), cancelled bills and credit notes with amounts, discounts with who approved them,
   shift cash differences with reasons. Built on the shared report function. Tests that it
   matches the counter's day report to the paisa, including a cancel, a credit note and a bill
   after midnight before the cut-off
-- [ ] T602 [US8] Pick another day (yesterday, or a date), and pick one counter or all, so the
+- [x] T602 [US8] Pick another day (yesterday, or a date), and pick one counter or all, so the
   owner can look back without an export. Branch-ready: figures group by outlet and counter
-- [ ] T603 [US8] Freshness: each counter's last sync time ("Counter 1: synced 2 min ago"),
+- [x] T603 [US8] Freshness: each counter's last sync time ("Counter 1: synced 2 min ago"),
   shown in amber after 10 minutes and red after an hour, with a note that figures may be behind
   (US8 scenario 2). Revoked counters are left out
-- [ ] T604 [US8] The dashboard page: phone first (one column, large figures), refreshing every
+- [x] T604 [US8] The dashboard page: phone first (one column, large figures), refreshing every
   30 s while open; the M2 "first look" on the owner home is replaced by it. Speed test with
   100,000 bills: the page under 300 ms
 
 ### Audit list (FR-037)
 
-- [ ] T610 [US8] Audit events with filters by date range, type (cancels, discounts, reprints,
+- [x] T610 [US8] Audit events with filters by date range, type (cancels, discounts, reprints,
   removed sent items, cash differences, cash outs, price and printer changes, logins) and
   counter: when, who did it, who approved it, the bill number, the reason, before and after in
   words. Paged, newest first. Tests for each filter and for another business's events never
   showing (RLS)
-- [ ] T611 [US8] Links between the audit list, the bill detail and the shift list, both ways
+- [x] T611 [US8] Links between the audit list, the bill detail and the shift list, both ways
 
 ### Before PR A
 
-- [ ] T620 Trial scenario automated (20 bills with every kind of event pushed, dashboard
+- [x] T620 Trial scenario automated (20 bills with every kind of event pushed, dashboard
   figures equal the day report); speed test
 - [ ] T621 Try with Prabha on the Pi, laptop and phone (see Done when); fix what comes up
 - [ ] T622 Local checks, self-review against `.coderabbit.yaml`, `pre_pr_check.py`; open PR A

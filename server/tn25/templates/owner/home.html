@@ -2,40 +2,23 @@
 {% block title %}{{ business.name }}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><p class="eyebrow">{{ today.day|date:"l, j F" }}</p><h1>{% translate "Today" %}</h1></div>
-  <a class="button" href="{% url 'owner-bills' %}">{% translate "See all bills" %}</a>
+  <div><p class="eyebrow">{{ sales.day|date:"l, j F Y" }}{% if picked %} · {{ picked.name }}{% endif %}</p><h1>{% if sales.day == today %}{% translate "Today" %}{% elif sales.day == yesterday %}{% translate "Yesterday" %}{% else %}{{ sales.day|date:"D j M" }}{% endif %}</h1></div>
+  <a class="button secondary" href="{% url 'owner-bills' %}?day={{ sales.day|date:'Y-m-d' }}">{% translate "See the bills" %}</a>
 </div>
-<div class="stats">
-  <div class="stat hero"><span>{% translate "Sales" %}</span><strong>{{ today.sales|inr }}</strong><small>{% blocktranslate count counter=today.count %}{{ counter }} bill{% plural %}{{ counter }} bills{% endblocktranslate %}</small></div>
-  <div class="stat"><span>{% translate "Average bill" %}</span><strong>{{ today.average|inr }}</strong></div>
-  <div class="stat"><span>{% translate "GST collected" %}</span><strong>{{ today.gst|inr }}</strong><small>{% translate "CGST + SGST" %}</small></div>
-  <div class="stat"><span>{% translate "Last bill received" %}</span><strong>{{ today.last_received|date:"H:i"|default:"-" }}</strong><small>{% translate "from the counters" %}</small></div>
-</div>
-<div class="grid-2">
-  <section class="panel">
-    <h2>{% translate "Bills by hour" %}</h2>
-    <div class="bars" aria-hidden="true">
-      {% for slot in today.hours %}
-      <div class="bar" title="{{ slot.hour }}:00 · {{ slot.bills }}"><span style="height: {{ slot.height }}%"></span><small>{{ slot.hour }}</small></div>
-      {% endfor %}
-    </div>
-    <table class="sr-only">
-      <caption>{% translate "Bills by hour" %}</caption>
-      <tr><th scope="col">{% translate "Hour" %}</th><th scope="col">{% translate "Bills" %}</th></tr>
-      {% for slot in today.hours %}<tr><td>{{ slot.hour }}:00</td><td>{{ slot.bills }}</td></tr>{% endfor %}
-    </table>
-    {% if not today.count %}<p class="muted">{% translate "Bills appear here a few seconds after the counter saves them." %}</p>{% endif %}
-  </section>
-  <section class="panel">
-    <h2>{% translate "Top items" %}</h2>
-    <table class="list">
-      {% for row in today.top %}
-      <tr><td>{{ row.name }}</td><td class="num muted">× {{ row.quantity }}</td><td class="num">{{ row.amount|inr }}</td></tr>
-      {% empty %}<tr><td class="muted">{% translate "No sales yet today." %}</td></tr>
-      {% endfor %}
-    </table>
-  </section>
-</div>
+<form method="get" class="day-pick">
+  <a class="button secondary small" href="?day={{ previous|date:'Y-m-d' }}{% if picked %}&amp;counter={{ picked.pk }}{% endif %}" aria-label="{% translate 'Previous day' %}">‹</a>
+  <input type="date" name="day" value="{{ sales.day|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" aria-label="{% translate 'Day' %}" onchange="this.form.submit()">
+  {% if next %}<a class="button secondary small" href="?day={{ next|date:'Y-m-d' }}{% if picked %}&amp;counter={{ picked.pk }}{% endif %}" aria-label="{% translate 'Next day' %}">›</a>{% endif %}
+  {% if counters|length > 1 %}
+  <select name="counter" aria-label="{% translate 'Counter' %}" onchange="this.form.submit()">
+    <option value="">{% translate "All counters" %}</option>
+    {% for counter in counters %}<option value="{{ counter.pk }}"{% if counter == picked %} selected{% endif %}>{{ counter.name }}{% if counter.outlet.name != business.name %} · {{ counter.outlet.name }}{% endif %}</option>{% endfor %}
+  </select>
+  {% endif %}
+  {% if sales.day != today %}<a href="?{% if picked %}counter={{ picked.pk }}{% endif %}">{% translate "Back to today" %}</a>{% endif %}
+  <noscript><button class="small" type="submit">{% translate "Show" %}</button></noscript>
+</form>
+{% include "owner/_sales.html" %}
 <section class="panel">
   <h2>{% translate "Setup" %}</h2>
   <div class="setup-tiles">
