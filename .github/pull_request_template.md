@@ -17,4 +17,6 @@ Implements: specs/
 
 ## How it was tested
 
+<!-- For a milestone: say it was tried on the Pi and the Windows laptop.
+     Before opening: python3 .github/scripts/pre_pr_check.py --title "..." --body-file <this text> -->
 -

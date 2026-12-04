@@ -11,6 +11,8 @@ dependencies = [
     "django-allauth>=65.12,<66",
     "django-htmx>=1.23,<2",
     "django-stubs-ext>=5.1",
+    # Printer logos and Tamil lines drawn as images for ESC/POS printers (M5).
+    "pillow>=13,<14",
 ]
 
 [project.optional-dependencies]
@@ -18,13 +20,17 @@ dependencies = [
 server = [
     "psycopg[binary]>=3.2,<4",
     "celery>=5.5,<6",
-    "redis>=5.2,<7",
-    "gunicorn>=23,<24; sys_platform != 'win32'",
+    # kombu's Redis transport imports packaging; it used to arrive only via gunicorn.
+    "packaging>=24",
+    "redis>=5.2,<9",
+    "gunicorn>=23,<28; sys_platform != 'win32'",
 ]
 # Counter mode: Waitress serves Django on the Windows counter PC.
 counter = [
     "waitress>=3.0,<4",
     "whitenoise>=6.8,<7",
+    # Raw printing through the Windows spooler (USB thermal printers, M5).
+    "pywin32>=308; sys_platform == 'win32'",
 ]
 
 [dependency-groups]
@@ -67,7 +73,9 @@ plugins = ["mypy_django_plugin.main", "mypy_drf_plugin.main"]
 exclude = ["^manage\\.py$"]
 
 [[tool.mypy.overrides]]
-module = ["environ.*", "waitress.*", "drf_spectacular.*", "hypothesis.*", "allauth.*"]
+module = [
+    "environ.*", "waitress.*", "drf_spectacular.*", "hypothesis.*", "allauth.*", "win32print",
+]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

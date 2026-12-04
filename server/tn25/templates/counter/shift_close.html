@@ -1,0 +1,73 @@
+{% extends "counter/base.html" %}{% load i18n tn25 %}
+{% block title %}{% translate "Close shift" %}{% endblock %}
+{% block counter_class %} pos{% endblock %}
+{% block status_strip %}{% endblock %}
+{% block counter_body %}
+{% include "counter/_cashier_bar.html" with active="shift" %}
+<main class="page">
+  <div class="page-head"><h1>{% translate "Close shift" %}</h1></div>
+  {% if error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
+  {% if unpaid %}
+  <section class="card">
+    <h2>{% translate "These bills are printed but not paid" %}</h2>
+    <p class="muted">{% translate "Take the cash for each, or cancel it with the owner PIN, before closing." %}</p>
+    <ul>{% for bill in unpaid %}<li><a href="{% url 'counter-bill' bill.pk %}">{{ bill.number }}</a> · {{ bill.table_name }} · {{ bill.total|inr }}</li>{% endfor %}</ul>
+  </section>
+  {% else %}
+  <form method="post" class="shift-grid" id="count-form">{% csrf_token %}
+    <section class="card">
+      <h2>{% translate "Count the drawer" %}</h2>
+      <table class="data compact count">
+        {% for note, name, value in notes %}
+        <tr><td><label for="{{ name }}">₹{{ note }} &times;</label></td><td><input type="number" id="{{ name }}" name="{{ name }}" min="0" inputmode="numeric" value="{{ value }}" data-note="{{ note }}"{% if forloop.first %} autofocus{% endif %}></td><td class="num" data-line="{{ note }}"></td></tr>
+        {% endfor %}
+        <tr><td><label for="coins">{% translate "Coins (₹)" %}</label></td><td><input type="text" id="coins" name="coins" inputmode="decimal" value="{{ coins }}"></td><td></td></tr>
+      </table>
+    </section>
+    <section class="card">
+      <h2>{% translate "Expected and counted" %}</h2>
+      {% include "counter/_cash.html" %}
+      <dl class="cash-sum">
+        <dt class="strong">{% translate "Counted" %}</dt><dd class="strong" id="counted">₹0.00</dd>
+        <dt>{% translate "Difference" %}</dt><dd id="difference"></dd>
+      </dl>
+      <label class="stack">{% translate "Reason for a difference of ₹1 or more" %} <input type="text" name="reason" maxlength="200" value="{{ reason }}"></label>
+      <button class="primary block">{% translate "Close shift and print the report" %}</button>
+    </section>
+  </form>
+  <script>
+    (function () {
+      var expected = {{ cash.expected }};
+      var form = document.getElementById("count-form");
+      function rupees(paise) {
+        var sign = paise < 0 ? "−" : "";
+        paise = Math.abs(paise);
+        return sign + "₹" + Math.floor(paise / 100).toLocaleString("en-IN") + "." + String(paise % 100).padStart(2, "0");
+      }
+      function update() {
+        var total = 0;
+        form.querySelectorAll("input[data-note]").forEach(function (input) {
+          var count = parseInt(input.value, 10) || 0;
+          var line = count * Number(input.dataset.note) * 100;
+          total += line;
+          form.querySelector('[data-line="' + input.dataset.note + '"]').textContent = line ? rupees(line) : "";
+        });
+        var coins = (form.coins.value || "").replace(/[,₹\s]/g, "");
+        if (/^\d{1,9}(\.\d{1,2})?$/.test(coins)) {
+          var parts = coins.split(".");
+          total += Number(parts[0]) * 100 + Number((parts[1] || "0").padEnd(2, "0"));
+        }
+        document.getElementById("counted").textContent = rupees(total);
+        var diff = total - expected;
+        var label = diff === 0 ? "{{ _('Matches')|escapejs }}" : diff < 0 ? "{{ _('Short')|escapejs }} " + rupees(-diff) : "{{ _('Over')|escapejs }} " + rupees(diff);
+        var shown = document.getElementById("difference");
+        shown.textContent = label;
+        shown.className = Math.abs(diff) >= 100 ? "strong bad-text" : "strong";
+      }
+      form.addEventListener("input", update);
+      update();
+    })();
+  </script>
+  {% endif %}
+</main>
+{% endblock %}

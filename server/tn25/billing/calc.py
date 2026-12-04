@@ -9,6 +9,10 @@ so a bill's totals are always the sum of its lines. Totals are never rounded to 
 - Parcel bills add each item's packing charge (per unit) as its own line, taxed at the item's
   rate and treated like the item's price (inclusive or exclusive).
 - Composition scheme: no GST on bills; the taxable value is the amount charged.
+- Discount (percent or flat, on the whole bill): taken off before tax (FR-020). It is spread
+  over the lines, packing lines included, in proportion to each line's value; the paise left
+  over go to the lines with the largest remainders, so the shares add up exactly. Each line's
+  GST is then worked out on its discounted value.
 """
 
 from __future__ import annotations
@@ -48,8 +52,38 @@ class LineInput:
 
 
 @dataclass(frozen=True, slots=True)
+class Discount:
+    """A whole-bill discount: ``percent_bp`` (1000 = 10%) or ``flat`` paise, not both."""
+
+    percent_bp: BasisPoints = 0
+    flat: Paise = 0
+
+    def __post_init__(self) -> None:
+        for field in ("percent_bp", "flat"):
+            value = getattr(self, field)
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise TypeError(f"{field} must be int, got {type(value).__name__}")
+        if not 0 <= self.percent_bp <= 10_000:
+            raise ValueError("percent must be 0 to 100")
+        if self.flat < 0:
+            raise ValueError("a discount cannot be negative")
+        if self.percent_bp and self.flat:
+            raise ValueError("a discount is a percent or an amount, not both")
+
+    def amount(self, base: Paise) -> Paise:
+        """The discount on ``base`` paise: a percent rounds half up; a flat amount is capped."""
+        if self.percent_bp:
+            return (base * self.percent_bp + 5_000) // 10_000
+        return min(self.flat, base)
+
+
+@dataclass(frozen=True, slots=True)
 class LineAmount:
-    """A priced line of the bill. ``is_packing`` marks a parcel packing charge line."""
+    """A priced line of the bill. ``is_packing`` marks a parcel packing charge line.
+
+    ``discount`` is this line's share of the bill discount; ``taxable`` and the tax are worked
+    out after it.
+    """
 
     name: str
     quantity: int
@@ -60,6 +94,7 @@ class LineAmount:
     cgst: Paise
     sgst: Paise
     is_packing: bool = False
+    discount: Paise = 0
 
     @property
     def tax(self) -> Paise:
@@ -68,6 +103,19 @@ class LineAmount:
     @property
     def total(self) -> Paise:
         return self.taxable + self.tax
+
+
+@dataclass(frozen=True, slots=True)
+class TaxShare:
+    """Part of a bill line, for example the units refunded by a credit note."""
+
+    taxable: Paise
+    cgst: Paise
+    sgst: Paise
+
+    @property
+    def total(self) -> Paise:
+        return self.taxable + self.cgst + self.sgst
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +134,8 @@ class BillAmounts:
     sgst: Paise
     total: Paise
     by_rate: tuple[RateSummary, ...]
+    discount: Paise = 0
+    subtotal: Paise = 0  # the lines' value before the discount (quantity x price)
 
 
 def _price(gross: Paise, rate_bp: BasisPoints, inclusive: bool, composition: bool) -> TaxBreakdown:
@@ -97,10 +147,10 @@ def _price(gross: Paise, rate_bp: BasisPoints, inclusive: bool, composition: boo
 
 
 def _line(
-    item: LineInput, unit: Paise, composition: bool, *, packing: bool, name: str
+    item: LineInput, unit: Paise, composition: bool, *, packing: bool, name: str, discount: Paise
 ) -> LineAmount:
     rate = 0 if composition else item.gst_rate_bp
-    tax = _price(unit * item.quantity, rate, item.price_includes_gst, composition)
+    tax = _price(unit * item.quantity - discount, rate, item.price_includes_gst, composition)
     return LineAmount(
         name=name,
         quantity=item.quantity,
@@ -111,22 +161,49 @@ def _line(
         cgst=tax.cgst,
         sgst=tax.sgst,
         is_packing=packing,
+        discount=discount,
     )
 
 
+def spread(amount: Paise, weights: list[Paise]) -> list[Paise]:
+    """Split ``amount`` over ``weights`` in proportion, exactly (largest remainder).
+
+    Ties go to the earlier line. ``amount`` must not be more than the sum of the weights.
+    """
+    base = sum(weights)
+    if amount == 0 or base == 0:
+        return [0] * len(weights)
+    if not 0 < amount <= base:
+        raise ValueError("cannot spread more than the total")
+    shares = [amount * weight // base for weight in weights]
+    left = amount - sum(shares)
+    by_remainder = sorted(range(len(weights)), key=lambda i: (-(amount * weights[i] % base), i))
+    for i in by_remainder[:left]:
+        shares[i] += 1
+    return shares
+
+
 def bill_amounts(
-    items: Iterable[LineInput], bill_type: str = GENERAL, composition: bool = False
+    items: Iterable[LineInput],
+    bill_type: str = GENERAL,
+    composition: bool = False,
+    discount: Discount | None = None,
 ) -> BillAmounts:
     """Price a bill. Parcel bills get a packing line after each item that has a charge."""
     if bill_type not in BILL_TYPES:
         raise ValueError(f"unknown bill type: {bill_type}")
-    lines: list[LineAmount] = []
+    priced: list[tuple[LineInput, Paise, bool]] = []
     for item in items:
-        lines.append(_line(item, item.unit_price, composition, packing=False, name=item.name))
+        priced.append((item, item.unit_price, False))
         if bill_type == PARCEL and item.packing_charge:
-            lines.append(
-                _line(item, item.packing_charge, composition, packing=True, name=item.name)
-            )
+            priced.append((item, item.packing_charge, True))
+    values = [unit * item.quantity for item, unit, _ in priced]
+    subtotal = sum(values)
+    off = discount.amount(subtotal) if discount is not None else 0
+    lines = [
+        _line(item, unit, composition, packing=packing, name=item.name, discount=share)
+        for (item, unit, packing), share in zip(priced, spread(off, values), strict=True)
+    ]
     rates: dict[int, list[int]] = {}
     for line in lines:
         bucket = rates.setdefault(line.gst_rate_bp, [0, 0, 0])
@@ -147,6 +224,8 @@ def bill_amounts(
         sgst=sgst,
         total=taxable + cgst + sgst,
         by_rate=by_rate,
+        discount=off,
+        subtotal=subtotal,
     )
 
 

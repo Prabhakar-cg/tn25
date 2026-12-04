@@ -14,33 +14,37 @@ from typing import Any
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
 from django.db import IntegrityError, models, transaction
-from django.http import Http404, HttpRequest, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse, StreamingHttpResponse
+from django.http.response import HttpResponseBase
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_POST
 
 from tn25.audit import log as audit
-from tn25.billing.models import Bill, BillLine, sold_out_keys
+from tn25.billing.models import Bill, CreditNote, Shift, sold_out_keys
 from tn25.business.models import Business, Counter, Outlet, Staff
 from tn25.core import rls
 from tn25.core.businessday import business_day
-from tn25.dashboard import forms
+from tn25.dashboard import audit_list, exports, forms, sales
+from tn25.dashboard import menu_import as menu_import_
 from tn25.menu.models import Category, MenuItem
 from tn25.seating.models import Area, Table
 from tn25.sync.api import ca_fingerprint, server_ca_pem
 from tn25.sync.models import PAIRING_LIFETIME, DeviceToken, Pairing, digest, normalise_code
 
-View = Callable[..., HttpResponse]
+View = Callable[..., HttpResponseBase]
+PAGE_SIZE = 50  # every long owner list is paged (T641)
 
 
-def owner_view(view: Callable[..., HttpResponse]) -> View:
+def owner_view(view: Callable[..., HttpResponseBase]) -> View:
     """Login required, server mode only, and the owner must have set up a business."""
 
     @wraps(view)
     @login_required
-    def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+    def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
         if settings.IS_COUNTER:
             raise Http404
         business_id = getattr(request, "business_id", None)
@@ -102,60 +106,45 @@ def setup(request: HttpRequest) -> HttpResponse:
     return render(request, "owner/setup.html", {"form": form, "pin_form": pin_form})
 
 
+def _picked_day(request: HttpRequest, today: date) -> date:
+    """The ``?day=`` asked for, or today; never a day after today."""
+    try:
+        day = date.fromisoformat(request.GET["day"])
+    except (KeyError, ValueError):
+        return today
+    return min(day, today)
+
+
 @owner_view
 def home(request: HttpRequest, business: Business) -> HttpResponse:
-    counts = {
+    """The owner's dashboard: a business day's sales as the counters sync them (US8, T601-T604)."""
+    today = business_day(timezone.now(), business.day_cutoff)
+    day = _picked_day(request, today)
+    counters = list(Counter.objects.filter(business=business).select_related("outlet"))
+    counter = next((c for c in counters if str(c.pk) == request.GET.get("counter")), None)
+    context = {
+        "business": business,
+        "sales": sales.day_sales(business, day, counter),
+        "today": today,
+        "yesterday": today - timedelta(days=1),
+        "previous": day - timedelta(days=1),
+        "next": day + timedelta(days=1) if day < today else None,
+        "counters": counters,
+        "picked": counter,
+        "by_counter": sales.by_counter(business, day)
+        if counter is None and len(counters) > 1
+        else [],
+    }
+    if request.headers.get("HX-Request"):
+        return render(request, "owner/_sales.html", context)
+    context["counts"] = {
         "categories": Category.objects.filter(business=business, hidden=False).count(),
         "items": MenuItem.objects.filter(business=business, hidden=False).count(),
         "tables": Table.objects.filter(business=business, hidden=False).count(),
         "cashiers": Staff.objects.filter(business=business, hidden=False, role="cashier").count(),
-        "counters": Counter.objects.filter(business=business, hidden=False).count(),
+        "counters": len([c for c in counters if not c.hidden]),
     }
-    return render(
-        request,
-        "owner/home.html",
-        {"business": business, "counts": counts, "today": _today_summary(business)},
-    )
-
-
-def _today_summary(business: Business) -> dict[str, Any]:
-    """A first look at today's sales from the bills counters have sent (full dashboard: M6)."""
-    day = business_day(timezone.now(), business.day_cutoff)
-    bills = Bill.objects.filter(business=business, business_day=day)
-    totals = bills.aggregate(
-        count=models.Count("id"),
-        sales=models.Sum("total"),
-        cgst=models.Sum("cgst"),
-        sgst=models.Sum("sgst"),
-        last=models.Max("received_at"),
-    )
-    count = totals["count"] or 0
-    sales = totals["sales"] or 0
-    hours = [0] * 24
-    for made in bills.values_list("created_at", flat=True):
-        hours[timezone.localtime(made).hour] += 1
-    busiest = max(hours) or 1
-    first = next((h for h in range(24) if hours[h]), 7)
-    last = next((h for h in range(23, -1, -1) if hours[h]), 22)
-    span = range(min(first, 7), max(last, 22) + 1)
-    top = (
-        BillLine.objects.filter(bill__in=bills, is_packing=False)
-        .values("name")
-        .annotate(quantity=models.Sum("quantity"), amount=models.Sum("total"))
-        .order_by("-quantity", "name")[:5]
-    )
-    return {
-        "day": day,
-        "count": count,
-        "sales": sales,
-        "gst": (totals["cgst"] or 0) + (totals["sgst"] or 0),
-        "average": sales // count if count else 0,
-        "last_received": totals["last"],
-        "hours": [
-            {"hour": h, "bills": hours[h], "height": round(100 * hours[h] / busiest)} for h in span
-        ],
-        "top": list(top),
-    }
+    return render(request, "owner/home.html", context)
 
 
 BUSINESS_FIELDS = forms.BusinessForm.Meta.fields
@@ -189,11 +178,21 @@ def items(request: HttpRequest, business: Business) -> HttpResponse:
     )
     # Sold-out switches pressed at the counter arrive with the push (T223).
     off = sold_out_keys(business.pk, business_day(timezone.now(), business.day_cutoff))
+    query = request.GET.get("q", "").strip()
+    total = 0
     for category in categories:
+        shown = []
         for item in category.items.all():
+            total += 1
+            if query and not _matches(item, query):
+                continue
             item.sold_out = (item.pk, None) in off  # type: ignore[attr-defined]
             for variant in item.variants.all():
                 variant.sold_out = (item.pk, variant.pk) in off  # type: ignore[attr-defined]
+            shown.append(item)
+        category.shown = shown  # type: ignore[attr-defined]
+    if query:
+        categories = [c for c in categories if c.shown]  # type: ignore[attr-defined]
     form = forms.CategoryForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         category = form.save(commit=False)
@@ -204,8 +203,16 @@ def items(request: HttpRequest, business: Business) -> HttpResponse:
     return render(
         request,
         "owner/items.html",
-        {"categories": categories, "form": form},
+        {"categories": categories, "form": form, "query": query, "searchable": total > 50 or query},
     )
+
+
+def _matches(item: MenuItem, query: str) -> bool:
+    """Search by name, short name or code, including the item's variants (T641)."""
+    needle = query.casefold()
+    texts = [item.name, item.short_name, item.code]
+    texts += [text for v in item.variants.all() for text in (v.name, v.code)]
+    return any(needle in text.casefold() for text in texts if text)
 
 
 @owner_view
@@ -516,15 +523,18 @@ def bills(request: HttpRequest, business: Business) -> HttpResponse:
         day = today
     day_bills = (
         Bill.objects.filter(business=business, business_day=day)
-        .select_related("counter", "cashier")
+        .select_related("counter", "cashier", "cancellation")
         .order_by("counter__name", "sequence")
     )
+    page = Paginator(day_bills, PAGE_SIZE).get_page(request.GET.get("page"))
     return render(
         request,
         "owner/bills.html",
         {
-            "bills": day_bills,
+            "bills": page.object_list,
+            "page": page,
             "day": day,
+            "day_iso": day.isoformat(),
             "today": today,
             "previous": day - timedelta(days=1),
             "next": day + timedelta(days=1) if day < today else None,
@@ -540,5 +550,151 @@ def bill_detail(request: HttpRequest, business: Business, pk: str) -> HttpRespon
     return render(
         request,
         "owner/bill_detail.html",
-        {"bill": bill, "lines": bill.lines.all(), "payments": bill.payments.all()},
+        {
+            "bill": bill,
+            "lines": bill.lines.all(),
+            "payments": bill.payments.all(),
+            "cancel": getattr(bill, "cancellation", None),
+            "credit_notes": CreditNote.objects.filter(bill=bill)
+            .select_related("approved_by", "staff")
+            .prefetch_related("lines"),
+        },
     )
+
+
+@owner_view
+def shifts(request: HttpRequest, business: Business) -> HttpResponse:
+    """Shifts sent by counters, newest first: expected, counted and the difference (T424)."""
+    rows = (
+        Shift.objects.filter(business=business)
+        .select_related("counter", "opened_by", "closed_by", "count")
+        .order_by("-created_at")
+    )
+    page = Paginator(rows, PAGE_SIZE).get_page(request.GET.get("page"))
+    return render(request, "owner/shifts.html", {"shifts": page.object_list, "page": page})
+
+
+@owner_view
+def audit_events(request: HttpRequest, business: Business) -> HttpResponse:
+    """Every sensitive action, newest first, filtered by date, type and counter (FR-037, T610)."""
+    today = timezone.localdate()
+    filters = audit_list.parse_filters(request.GET, business, today)
+    page = Paginator(audit_list.events(business, filters), audit_list.PAGE_SIZE).get_page(
+        request.GET.get("page")
+    )
+    return render(
+        request,
+        "owner/audit.html",
+        {
+            "filters": filters,
+            "page": page,
+            "rows": audit_list.rows(business, list(page.object_list)),
+            "types": [(key, label) for key, (label, _actions) in audit_list.TYPES.items()],
+            "counters": Counter.objects.filter(business=business).order_by("name"),
+        },
+    )
+
+
+def _export_range(request: HttpRequest, business: Business) -> exports.Range | None:
+    today = business_day(timezone.now(), business.day_cutoff)
+    try:
+        start = date.fromisoformat(request.GET.get("start", ""))
+        end = date.fromisoformat(request.GET.get("end", ""))
+    except ValueError:
+        return None
+    if start > end:
+        return None
+    counter = audit_list.parse_filters(request.GET, business, today).counter
+    return exports.Range(start=start, end=min(end, today), counter=counter)
+
+
+@owner_view
+def export(request: HttpRequest, business: Business) -> HttpResponse:
+    """Download bills and a GST summary for the accountant (FR-036, T632)."""
+    today = business_day(timezone.now(), business.day_cutoff)
+    chosen = _export_range(request, business) or exports.Range(today.replace(day=1), today)
+    return render(
+        request,
+        "owner/export.html",
+        {
+            "chosen": chosen,
+            "today": today,
+            "quick": exports.quick_ranges(today),
+            "counters": Counter.objects.filter(business=business).order_by("name"),
+            "composition": business.gst_scheme == Business.GstScheme.COMPOSITION,
+        },
+    )
+
+
+@owner_view
+def export_download(request: HttpRequest, business: Business, kind: str) -> HttpResponseBase:
+    if kind not in ("bills", "gst"):
+        raise Http404
+    chosen = _export_range(request, business)
+    if chosen is None:
+        messages.warning(request, _("Choose a start date on or before the end date."))
+        return redirect("owner-export")
+    rows = exports.bill_rows if kind == "bills" else exports.gst_rows
+    audit.record(
+        business.id,
+        "export.downloaded",
+        None,
+        user=request.user,
+        counter=chosen.counter,
+        after={"file": kind, "from": chosen.start.isoformat(), "to": chosen.end.isoformat()},
+    )
+    response = StreamingHttpResponse(
+        exports.stream(rows(business, chosen), business.id), content_type="text/csv; charset=utf-8"
+    )
+    response["Content-Disposition"] = f'attachment; filename="{chosen.filename(kind)}"'
+    return response
+
+
+IMPORT_KEY = "menu_import"
+
+
+@owner_view
+def menu_import(request: HttpRequest, business: Business) -> HttpResponse:
+    """Add or change many menu items from a CSV file: preview first, then one save (T640)."""
+    plan = None
+    error = ""
+    if request.method == "POST" and request.POST.get("confirm"):
+        text = request.session.get(IMPORT_KEY)
+        if not text:
+            messages.warning(request, _("Upload the file again."))
+            return redirect("owner-menu-import")
+        plan, done = menu_import_.plan_and_apply(text, business, request.user)
+        if done is not None:
+            del request.session[IMPORT_KEY]
+            messages.success(
+                request,
+                _(
+                    "Menu imported: %(added)d added, %(changed)d changed. "
+                    "Counters get it at the next sync."
+                )
+                % done,
+            )
+            return redirect("owner-items")
+    elif request.method == "POST":
+        upload = request.FILES.get("file")
+        if upload is None:
+            error = _("Choose a CSV file.")
+        elif upload.size and upload.size > menu_import_.MAX_BYTES:
+            error = _("The file is larger than 1 MB.")
+        else:
+            text = menu_import_.decode(upload.read())
+            if text is None:
+                error = _('Save the file as "CSV UTF-8" in Excel, so Tamil names are kept.')
+            else:
+                plan = menu_import_.plan(text, business)
+                request.session[IMPORT_KEY] = text
+    return render(request, "owner/menu_import.html", {"plan": plan, "error": error})
+
+
+@owner_view
+def menu_import_sample(request: HttpRequest, business: Business) -> HttpResponse:
+    response = HttpResponse(
+        exports.BOM + menu_import_.SAMPLE, content_type="text/csv; charset=utf-8"
+    )
+    response["Content-Disposition"] = 'attachment; filename="tn25-menu-sample.csv"'
+    return response

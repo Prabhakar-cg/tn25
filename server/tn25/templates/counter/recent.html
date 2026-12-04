@@ -5,16 +5,29 @@
 {% block counter_body %}
 {% include "counter/_cashier_bar.html" with active="recent" %}
 <main class="page">
-  <div class="page-head"><h1>{% translate "Bills this shift" %}</h1></div>
+  <div class="page-head split">
+    <h1>{% translate "Bills this shift" %}</h1>
+    <form method="get" action="{% url 'counter-find' %}" class="find-form">
+      <label for="find-number" class="sr-only">{% translate "Bill number" %}</label>
+      <input type="text" id="find-number" name="number" autocomplete="off" placeholder="{% translate 'Find any bill: number or last digits' %}">
+      <button class="ghost small">{% translate "Find" %}</button>
+    </form>
+  </div>
   <div class="card flush">
   <table class="data">
-    <thead><tr><th>{% translate "Bill" %}</th><th>{% translate "Time" %}</th><th>{% translate "Type" %}</th><th class="num">{% translate "Total" %}</th><th></th></tr></thead>
+    <thead><tr><th>{% translate "Bill" %}</th><th>{% translate "Time" %}</th><th>{% translate "Type" %}</th><th>{% translate "State" %}</th><th class="num">{% translate "Total" %}</th><th></th></tr></thead>
     <tbody>
-    {% for bill in bills %}
-    <tr><td class="mono">{{ bill.number }}</td><td>{{ bill.created_at|date:"H:i" }}</td><td><span class="tag {{ bill.bill_type }}">{{ bill.get_bill_type_display }}</span></td><td class="num strong">{{ bill.total|inr }}</td>
-      <td class="num"><a class="ghost small button" href="{% url 'counter-billing' %}?print={{ bill.pk }}&amp;reprint=1">{% translate "Print again" %}</a></td></tr>
-    {% empty %}
-    <tr><td colspan="5" class="muted">{% translate "No bills in this shift yet." %}</td></tr>
+    {% for row in rows %}{% with bill=row.bill job=row.job %}
+    <tr{% if bill.cancelled %} class="muted"{% endif %}><td class="mono">{{ bill.number }}</td><td>{{ bill.created_at|date:"H:i" }}</td><td><span class="tag {{ bill.bill_type }}">{{ bill.get_bill_type_display }}</span>{% if bill.table_name %} {{ bill.table_name }}{% endif %}</td>
+      <td>{% if bill.cancelled %}<span class="tag bad">{% translate "Cancelled" %}</span>{% elif bill.paid %}<span class="tag good">{% translate "Paid" %}</span>{% else %}<span class="tag warn">{% translate "Waiting for cash" %}</span>{% endif %}{% if bill.discount %} <span class="tag">{% translate "Discount" %}</span>{% endif %}{% if job.status == "failed" %} <span class="tag bad" title="{{ job.error }}">{% translate "Not printed" %}</span>{% elif job.status == "waiting" or job.status == "printing" %} <span class="tag">{% translate "Printing" %}</span>{% endif %}</td>
+      <td class="num strong">{% if bill.cancelled %}<s>{{ bill.total|inr }}</s>{% else %}{{ bill.total|inr }}{% endif %}</td>
+      <td class="num"><span class="row-actions">
+        {% if job.status == "failed" %}<form method="post" action="{% url 'counter-print-retry' job.pk %}" class="inline-form">{% csrf_token %}<button class="small">{% translate "Retry" %}</button></form>
+        {% elif not bill.cancelled %}{% if desk.page_bill %}<a class="ghost small button" href="{% url 'counter-billing' %}?print={{ bill.pk }}&amp;reprint=1">{% translate "Print again" %}</a>{% else %}<form method="post" action="{% url 'counter-print-again' bill.pk %}" class="inline-form">{% csrf_token %}<button class="ghost small">{% translate "Print again" %}</button></form>{% endif %}{% endif %}
+        <a class="ghost small button" href="{% url 'counter-bill' bill.pk %}">{% translate "Open" %}</a>
+      </span></td></tr>
+    {% endwith %}{% empty %}
+    <tr><td colspan="6" class="muted">{% translate "No bills in this shift yet." %}</td></tr>
     {% endfor %}
     </tbody>
   </table>

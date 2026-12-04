@@ -1,0 +1,7 @@
+{% load i18n %}{% if page.paginator.num_pages > 1 %}
+<p class="pager">
+  {% if page.has_previous %}<a href="?{% if extra %}{{ extra }}&amp;{% endif %}page={{ page.previous_page_number }}">{% translate "Previous page" %}</a>{% endif %}
+  <span class="muted">{% blocktranslate with n=page.number total=page.paginator.num_pages %}Page {{ n }} of {{ total }}{% endblocktranslate %}</span>
+  {% if page.has_next %}<a href="?{% if extra %}{{ extra }}&amp;{% endif %}page={{ page.next_page_number }}">{% translate "Next page" %}</a>{% endif %}
+</p>
+{% endif %}

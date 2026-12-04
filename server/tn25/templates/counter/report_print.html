@@ -1,0 +1,78 @@
+{% load i18n tn25 %}<!DOCTYPE html>
+<html lang="{{ LANGUAGE_CODE|default:'en' }}">
+<head>
+<meta charset="utf-8">
+<title>{% if day %}{% translate "Day report" %}{% else %}{% translate "Shift report" %}{% endif %}</title>
+{% include "counter/_print_style.html" %}
+</head>
+<body>
+  <h1>{{ desk.business.name }}</h1>
+  <div class="center">{{ desk.counter.name }}</div>
+  <hr>
+  <div class="center"><strong>{% if day %}{% translate "DAY REPORT" %}{% else %}{% translate "SHIFT REPORT" %}{% endif %}</strong></div>
+  <table>
+    {% if day %}
+    <tr><td>{% translate "Business day" %}</td><td class="num">{{ day.business_day|date:"d-m-Y" }}</td></tr>
+    <tr><td>{% translate "Closed" %}</td><td class="num">{{ day.created_at|date:"d-m-Y H:i" }}</td></tr>
+    <tr><td>{% translate "Approved by" %}</td><td class="num">{{ day.approved_by.name }}</td></tr>
+    {% else %}
+    <tr><td>{% translate "Business day" %}</td><td class="num">{{ shift.business_day|date:"d-m-Y" }}</td></tr>
+    <tr><td>{% translate "Opened" %}</td><td class="num">{{ shift.created_at|date:"d-m H:i" }} {{ shift.opened_by.name }}</td></tr>
+    {% if shift.closed_at %}<tr><td>{% translate "Closed" %}</td><td class="num">{{ shift.closed_at|date:"d-m H:i" }} {{ shift.closed_by.name }}</td></tr>{% endif %}
+    {% endif %}
+  </table>
+  <hr>
+  <table>
+    <tr><td>{% translate "Bills" %}</td><td class="num">{{ report.bills }}</td></tr>
+    <tr class="grand"><td>{% translate "Sales" %}</td><td class="num">{{ report.total|inr }}</td></tr>
+    {% for rate in report.by_rate %}
+    <tr><td>{% translate "Taxable" %} @ {{ rate.rate_bp|percent }}</td><td class="num">{{ rate.taxable|inr }}</td></tr>
+    {% if rate.rate_bp %}<tr><td>&nbsp;{% translate "CGST" %} {{ rate.half_bp|percent }} / {% translate "SGST" %} {{ rate.half_bp|percent }}</td><td class="num">{{ rate.cgst|inr }} / {{ rate.sgst|inr }}</td></tr>{% endif %}
+    {% endfor %}
+    {% if report.discounts %}<tr><td>{% translate "Discounts given" %}</td><td class="num">{{ report.discounts|inr }}</td></tr>{% endif %}
+  </table>
+  {% if report.cancels %}
+  <hr><div><strong>{% translate "Cancelled bills" %}</strong></div>
+  <table>{% for cancel in report.cancels %}<tr><td>{{ cancel.bill.number }} · {{ cancel.approved_by.name }}<br>&nbsp;&nbsp;{{ cancel.reason }}</td><td class="num">{{ cancel.bill.total|inr }}</td></tr>{% endfor %}</table>
+  {% endif %}
+  {% if report.credit_notes %}
+  <hr><div><strong>{% translate "Credit notes" %}</strong></div>
+  <table>{% for note in report.credit_notes %}<tr><td>{{ note.number }} ({{ note.bill.number }})<br>&nbsp;&nbsp;{{ note.reason }}</td><td class="num">{{ note.total|inr }}</td></tr>{% endfor %}</table>
+  {% endif %}
+  {% if report.cash_outs %}
+  <hr><div><strong>{% translate "Cash taken out" %}</strong></div>
+  <table>{% for out in report.cash_outs %}<tr><td>{{ out.reason }} · {{ out.staff.name }}</td><td class="num">{{ out.amount|inr }}</td></tr>{% endfor %}</table>
+  {% endif %}
+  <hr>
+  {% if cash %}
+  <table>
+    <tr><td>{% translate "Opening cash" %}</td><td class="num">{{ cash.opening|inr }}</td></tr>
+    <tr><td>{% translate "Cash bills" %}</td><td class="num">{{ cash.sales|inr }}</td></tr>
+    {% if cash.cancelled %}<tr><td>{% translate "Cancelled, given back" %}</td><td class="num">−{{ cash.cancelled|inr }}</td></tr>{% endif %}
+    {% if cash.refunds %}<tr><td>{% translate "Credit note refunds" %}</td><td class="num">−{{ cash.refunds|inr }}</td></tr>{% endif %}
+    {% if cash.cash_out %}<tr><td>{% translate "Cash taken out" %}</td><td class="num">−{{ cash.cash_out|inr }}</td></tr>{% endif %}
+    <tr><td><strong>{% translate "Expected" %}</strong></td><td class="num"><strong>{{ cash.expected|inr }}</strong></td></tr>
+    {% if count %}
+    <tr><td><strong>{% translate "Counted" %}</strong></td><td class="num"><strong>{{ count.counted|inr }}</strong></td></tr>
+    <tr><td>{% if count.difference < 0 %}{% translate "Short" %}{% elif count.difference > 0 %}{% translate "Over" %}{% else %}{% translate "Difference" %}{% endif %}</td><td class="num">{{ count.difference|inr|cut:"-" }}</td></tr>
+    {% if count.reason %}<tr><td colspan="2">{% translate "Reason" %}: {{ count.reason }}</td></tr>{% endif %}
+    {% endif %}
+  </table>
+  {% if count %}
+  <hr><div><strong>{% translate "Note count" %}</strong></div>
+  <table>{% for note, n in count.notes.items %}<tr><td>₹{{ note }} &times; {{ n }}</td><td class="num"></td></tr>{% endfor %}{% if count.coins %}<tr><td>{% translate "Coins" %}</td><td class="num">{{ count.coins|inr }}</td></tr>{% endif %}</table>
+  {% endif %}
+  {% endif %}
+  {% if shifts %}
+  <div><strong>{% translate "Shifts" %}</strong></div>
+  <table>{% for one in shifts %}<tr><td>{{ one.created_at|date:"H:i" }} {{ one.opened_by.name }}</td><td class="num">{% if one.count %}{% translate "counted" %} {{ one.count.counted|inr }} ({{ one.count.difference|inr }}){% endif %}</td></tr>{% endfor %}</table>
+  {% endif %}
+  {% if report.carried %}
+  <hr><div><strong>{% translate "Tables still ordering (carried over)" %}</strong></div>
+  <div>{% for order in report.carried %}{{ order.table.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>
+  {% endif %}
+  <hr>
+  <div class="center">{% translate "Printed" %} {% now "d-m-Y H:i" %}</div>
+  {% include "counter/_autoprint.html" %}
+</body>
+</html>

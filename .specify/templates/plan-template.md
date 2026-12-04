@@ -103,6 +103,25 @@ ios/ or android/
 **Structure Decision**: [Document the selected structure and reference the real
 directories captured above]
 
+## Delivery and PR Plan
+
+<!--
+  Keeps CI and review short (constitution: Pull Request Hygiene;
+  specs/lessons/ci-2026-12.md). Fill in for every plan.
+-->
+
+- **Milestones and PRs**: [each milestone, its expected reviewable file count, and how it
+  is split into PRs if it would exceed ~60 files; never over 100]
+- **Trial before PR**: [what Prabha tries on the Pi and the Windows laptop]
+- **New runtime dependencies**: [package, why, licence; plus any package our code imports
+  that only arrives transitively today, declared directly]
+- **Settings that only work from `main`**: [Dependabot, scheduled workflows, release config;
+  or "none"; these take effect only after the next develop → main merge]
+- **Version-bearing files**: [new files that hold the version, added to
+  `release-please-config.json`; or "none"]
+- **Owner actions**: [repository, ruleset, SonarCloud or Actions-allowlist changes Prabha
+  must make; or "none"]
+
 ## Complexity Tracking
 
 > **Fill ONLY if Constitution Check has violations that must be justified**

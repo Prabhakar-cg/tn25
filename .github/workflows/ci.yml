@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [develop, main]
+  # PRs opened by a workflow (release-please) do not start CI on their own.
+  # Run it by hand on the release branch before merging the release PR.
+  workflow_dispatch:
 
 permissions: {}
 

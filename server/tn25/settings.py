@@ -61,6 +61,7 @@ INSTALLED_APPS = [
     "tn25.sync",
     "tn25.dashboard",
     "tn25.counter",
+    "tn25.printing",
 ]
 
 MIDDLEWARE = [

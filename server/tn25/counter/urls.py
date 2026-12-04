@@ -1,6 +1,9 @@
 from django.urls import path
 
 from tn25.counter import billing_views as billing
+from tn25.counter import control_views as control
+from tn25.counter import print_views as printing
+from tn25.counter import shift_views as shifts
 from tn25.counter import views
 
 urlpatterns = [
@@ -29,4 +32,27 @@ urlpatterns = [
     path("bills/<uuid:pk>/print/", billing.bill_print, name="counter-bill-print"),
     path("bills/", billing.recent, name="counter-recent"),
     path("sold-out/", billing.sold_out, name="counter-sold-out"),
+    # M4: owner-approved control (US5) and shifts (US6)
+    path("bill/discount/", control.discount, name="counter-discount"),
+    path("bill/discount/clear/", control.discount_clear, name="counter-discount-clear"),
+    path("bills/find/", control.find, name="counter-find"),
+    path("bills/<uuid:pk>/", control.bill, name="counter-bill"),
+    path("bills/<uuid:pk>/cancel/", control.cancel, name="counter-cancel"),
+    path("bills/<uuid:pk>/reprint/", control.reprint, name="counter-reprint"),
+    path("bills/<uuid:pk>/credit/", control.credit, name="counter-credit"),
+    path("credit-notes/<uuid:pk>/print/", control.credit_print, name="counter-credit-print"),
+    path("shift/", shifts.shift, name="counter-shift"),
+    path("shift/cash-out/", shifts.cash_out, name="counter-cash-out"),
+    path("shift/close/", shifts.close, name="counter-shift-close"),
+    path("shift/<uuid:pk>/report/", shifts.shift_report, name="counter-shift-report"),
+    path("day/close/", shifts.close_day, name="counter-day-close"),
+    path("day/<uuid:pk>/report/", shifts.day_report, name="counter-day-report"),
+    path("pause/", shifts.pause, name="counter-pause"),
+    # M5: printers (US7)
+    path("print/status/", printing.status, name="counter-print-status"),
+    path("print/<uuid:pk>/retry/", printing.retry, name="counter-print-retry"),
+    path("print/<uuid:pk>/again/", printing.print_again, name="counter-print-again"),
+    path("printers/", printing.printers, name="counter-printers"),
+    path("printers/test-page/", printing.test_print, name="counter-printer-test-page"),
+    path("printers/<str:role>/", printing.printer, name="counter-printer"),
 ]

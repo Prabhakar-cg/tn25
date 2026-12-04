@@ -1,8 +1,11 @@
 {% extends "owner/base.html" %}{% load i18n tn25 %}
 {% block title %}{{ bill.number }}{% endblock %}
 {% block content %}
-<p><a href="{% url 'owner-bills' %}?day={{ bill.business_day|date:'Y-m-d' }}">{% translate "Back to bills" %}</a></p>
-<h1>{% blocktranslate with number=bill.number %}Bill {{ number }}{% endblocktranslate %}</h1>
+<p class="inline-row"><a href="{% url 'owner-bills' %}?day={{ bill.business_day|date:'Y-m-d' }}">{% translate "Back to bills" %}</a>
+  <a href="{% url 'owner-audit' %}?object={{ bill.pk }}&amp;start={{ bill.business_day|date:'Y-m-d' }}">{% translate "What happened to this bill" %}</a>
+  <a href="{% url 'owner-shifts' %}#shift-{{ bill.shift_id }}">{% translate "Its shift" %}</a></p>
+<h1>{% blocktranslate with number=bill.number %}Bill {{ number }}{% endblocktranslate %}{% if cancel %} <span class="tag bad">{% translate "Cancelled" %}</span>{% endif %}</h1>
+{% if cancel %}<p class="notice warn">{% blocktranslate with who=cancel.approved_by.name when=cancel.created_at|date:"j M Y, H:i" reason=cancel.reason %}Cancelled with {{ who }}'s PIN at {{ when }}. Reason: {{ reason }}{% endblocktranslate %}{% if cancel.refund %} {% blocktranslate with refund=cancel.refund|inr %}{{ refund }} given back from the drawer.{% endblocktranslate %}{% endif %}</p>{% endif %}
 <div class="panel">
   <p>{{ bill.get_bill_type_display }}{% if bill.table_name %} · {{ bill.table_name }}{% endif %} · {{ bill.counter.name }} · {{ bill.cashier.name }}</p>
   <p class="muted">{% blocktranslate with made=bill.created_at|date:"j M Y, H:i:s" received=bill.received_at|date:"j M Y, H:i:s" %}Saved at the counter {{ made }}. Received here {{ received }}.{% endblocktranslate %}</p>
@@ -15,6 +18,7 @@
     {% endfor %}
     <tr><th>{% translate "Total" %}</th><td></td><td></td><td></td><td class="num">{{ bill.taxable|inr }}</td><td class="num">{{ bill.cgst|inr }}</td><td class="num">{{ bill.sgst|inr }}</td><th class="num">{{ bill.total|inr }}</th></tr>
   </table>
+  {% if bill.discount %}<p>{% blocktranslate with discount=bill.discount|inr %}Discount before tax: {{ discount }}, already taken off the lines above.{% endblocktranslate %}</p>{% endif %}
   {% if bill.token %}<p>{% blocktranslate with token=bill.token %}Token {{ token }}{% endblocktranslate %}</p>{% endif %}
   {% for payment in payments %}
   <p>{{ payment.get_method_display }}: {{ payment.amount|inr }}{% if payment.received %} · {% translate "received" %} {{ payment.received|inr }} · {% translate "change" %} {{ payment.change|inr }}{% endif %}</p>
@@ -22,4 +26,15 @@
   <p class="muted">{% translate "Printed for the guests, not paid yet." %}</p>
   {% endfor %}
 </div>
+{% for note in credit_notes %}
+<div class="panel">
+  <h2>{% blocktranslate with number=note.number %}Credit note {{ number }}{% endblocktranslate %}</h2>
+  <p class="muted">{% blocktranslate with who=note.approved_by.name when=note.created_at|date:"j M Y, H:i" reason=note.reason %}Approved by {{ who }} at {{ when }}. Reason: {{ reason }}{% endblocktranslate %}</p>
+  <table class="list">
+    <tr><th>{% translate "Item" %}</th><th class="num">{% translate "Qty" %}</th><th class="num">{% translate "Taxable" %}</th><th class="num">{% translate "CGST" %}</th><th class="num">{% translate "SGST" %}</th><th class="num">{% translate "Refund" %}</th></tr>
+    {% for line in note.lines.all %}<tr><td>{{ line.name }}</td><td class="num">{{ line.quantity }}</td><td class="num">{{ line.taxable|inr }}</td><td class="num">{{ line.cgst|inr }}</td><td class="num">{{ line.sgst|inr }}</td><td class="num">{{ line.total|inr }}</td></tr>{% endfor %}
+    <tr><th>{% translate "Total" %}</th><td></td><td class="num">{{ note.taxable|inr }}</td><td class="num">{{ note.cgst|inr }}</td><td class="num">{{ note.sgst|inr }}</td><th class="num">{{ note.total|inr }}</th></tr>
+  </table>
+</div>
+{% endfor %}
 {% endblock %}

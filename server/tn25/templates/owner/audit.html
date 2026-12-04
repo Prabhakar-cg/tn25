@@ -1,0 +1,39 @@
+{% extends "owner/base.html" %}{% load i18n %}
+{% block title %}{% translate "Audit" %}{% endblock %}
+{% block content %}
+<h1>{% translate "Audit" %}</h1>
+<p class="muted">{% translate "Every cancel, discount, reprint, removed kitchen item, cash difference, cash out, price or printer change and sign-in, as the counters sent them. Nothing here can be changed or deleted." %}</p>
+<form method="get" class="audit-filters panel">
+  <p><label for="a-start">{% translate "From" %}</label><input id="a-start" type="date" name="start" value="{{ filters.start|date:'Y-m-d' }}"></p>
+  <p><label for="a-end">{% translate "To" %}</label><input id="a-end" type="date" name="end" value="{{ filters.end|date:'Y-m-d' }}"></p>
+  <p><label for="a-type">{% translate "Type" %}</label><select id="a-type" name="type"><option value="">{% translate "Everything" %}</option>{% for key, label in types %}<option value="{{ key }}"{% if key == filters.kind %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></p>
+  <p><label for="a-counter">{% translate "Counter" %}</label><select id="a-counter" name="counter"><option value="">{% translate "All counters" %}</option>{% for counter in counters %}<option value="{{ counter.pk }}"{% if counter == filters.counter %} selected{% endif %}>{{ counter.name }}</option>{% endfor %}</select></p>
+  {% if filters.object_id %}<input type="hidden" name="object" value="{{ filters.object_id }}">{% endif %}
+  <p><button type="submit">{% translate "Show" %}</button></p>
+  {% if filters.object_id %}<p><a href="?start={{ filters.start|date:'Y-m-d' }}&amp;end={{ filters.end|date:'Y-m-d' }}">{% translate "Show every bill" %}</a></p>{% endif %}
+</form>
+<div class="panel table-scroll">
+<table class="list">
+  <tr><th>{% translate "When" %}</th><th>{% translate "What" %}</th><th>{% translate "Bill" %}</th><th>{% translate "Who" %}</th><th>{% translate "Approved by" %}</th><th>{% translate "Reason and details" %}</th></tr>
+  {% for row in rows %}
+  <tr>
+    <td>{{ row.event.created_at|date:"j M H:i" }}{% if row.event.counter %}<br><span class="muted">{{ row.event.counter.name }}</span>{% endif %}</td>
+    <td>{{ row.label }}</td>
+    <td>{% if row.bill %}<a href="{% url 'owner-bill' row.bill.pk %}">{{ row.bill.number }}</a>{% elif row.event.object_type == "billing.Shift" %}<a href="{% url 'owner-shifts' %}">{% translate "Shifts" %}</a>{% endif %}</td>
+    <td>{{ row.by }}</td>
+    <td>{{ row.approver }}</td>
+    <td>{{ row.event.reason }}{% if row.changes %}<ul class="changes">{% for line in row.changes %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}</td>
+  </tr>
+  {% empty %}
+  <tr><td colspan="6" class="muted">{% translate "Nothing for these dates and filters." %}</td></tr>
+  {% endfor %}
+</table>
+{% if page.paginator.num_pages > 1 %}
+<p class="pager">
+  {% if page.has_previous %}<a href="?{{ filters.query }}&amp;page={{ page.previous_page_number }}">{% translate "Newer" %}</a>{% endif %}
+  <span class="muted">{% blocktranslate with n=page.number total=page.paginator.num_pages %}Page {{ n }} of {{ total }}{% endblocktranslate %}</span>
+  {% if page.has_next %}<a href="?{{ filters.query }}&amp;page={{ page.next_page_number }}">{% translate "Older" %}</a>{% endif %}
+</p>
+{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,47 @@
+{% extends "counter/base.html" %}{% load i18n tn25 %}
+{% block title %}{% translate "Shift" %}{% endblock %}
+{% block counter_class %} pos{% endblock %}
+{% block status_strip %}{% endblock %}
+{% block counter_body %}
+{% include "counter/_cashier_bar.html" with active="shift" %}
+<main class="page">
+  <div class="page-head split">
+    <h1>{% blocktranslate with day=desk.shift.business_day|date:"j M" who=desk.shift.opened_by.name time=desk.shift.created_at|date:"H:i" %}Shift of {{ day }} · opened by {{ who }} at {{ time }}{% endblocktranslate %}</h1>
+    <span class="button-row"><a class="ghost button" href="{% url 'counter-printers' %}">{% translate "Printers" %}</a>
+    <a class="primary button" href="{% url 'counter-shift-close' %}">{% translate "Close shift" %}</a></span>
+  </div>
+  {% if error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
+  {% if notice %}<p class="alert good" role="status">{% translate "Cash out recorded." %}</p>{% endif %}
+  {% if pin_error %}<p class="alert bad" role="alert">{% translate "Wrong owner PIN, or PIN entry is locked for 5 minutes." %}</p>{% endif %}
+  {% if unpaid %}<p class="alert warn" role="status">{% blocktranslate count counter=unpaid|length %}{{ counter }} printed bill is waiting for cash.{% plural %}{{ counter }} printed bills are waiting for cash.{% endblocktranslate %}</p>{% endif %}
+  <div class="shift-grid">
+    <section class="card">
+      <h2>{% translate "Cash" %}</h2>
+      {% include "counter/_cash.html" %}
+    </section>
+    <section class="card">
+      <h2>{% translate "Take cash out" %}</h2>
+      <p class="muted">{% translate "For example to pay a supplier. It lowers the expected cash." %}</p>
+      <form method="post" action="{% url 'counter-cash-out' %}" class="stack">{% csrf_token %}
+        <label>{% translate "Amount (₹)" %} <input type="text" name="amount" inputmode="decimal" autocomplete="off" required></label>
+        <label>{% translate "What for" %} <input type="text" name="reason" maxlength="200" required></label>
+        <button class="ghost">{% translate "Record cash out" %}</button>
+      </form>
+      {% if cash_outs %}
+      <table class="data compact">
+        {% for out in cash_outs %}<tr><td>{{ out.created_at|date:"H:i" }}</td><td>{{ out.reason }}</td><td>{{ out.staff.name }}</td><td class="num">{{ out.amount|inr }}</td></tr>{% endfor %}
+      </table>
+      {% endif %}
+    </section>
+    <section class="card">
+      <h2>{% if desk.paused %}{% translate "New orders are paused" %}{% else %}{% translate "Pause new orders" %}{% endif %}</h2>
+      <p class="muted">{% if desk.paused %}{% translate "Open tables can still be billed and paid. Resume with the owner PIN." %}{% else %}{% translate "For a break: no new orders start; open tables can still be billed and paid." %}{% endif %}</p>
+      <form method="post" action="{% url 'counter-pause' %}" class="stack">{% csrf_token %}
+        <input type="hidden" name="state" value="{% if desk.paused %}resume{% else %}pause{% endif %}">
+        <label>{% translate "Owner PIN" %} <input type="password" name="pin" inputmode="numeric" autocomplete="off" maxlength="6" required></label>
+        <button class="{% if desk.paused %}primary{% else %}ghost{% endif %}">{% if desk.paused %}{% translate "Resume" %}{% else %}{% translate "Pause" %}{% endif %}</button>
+      </form>
+    </section>
+  </div>
+</main>
+{% endblock %}

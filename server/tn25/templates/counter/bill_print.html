@@ -13,6 +13,7 @@
   {% if desk.business.fssai %}<div class="center">{% translate "FSSAI" %}: {{ desk.business.fssai }}</div>{% endif %}
   {% if desk.business.bill_header %}<div class="center pre">{{ desk.business.bill_header }}</div>{% endif %}
   <hr>
+  {% if cancel %}<div class="stamp">{% translate "CANCELLED" %}</div>{% elif duplicate %}<div class="stamp">{% translate "DUPLICATE" %}</div>{% endif %}
   <div class="center"><strong>{% if bill.composition %}{% translate "BILL OF SUPPLY" %}{% else %}{% translate "TAX INVOICE" %}{% endif %}</strong></div>
   <table>
     <tr><td>{% translate "Bill" %}: {{ bill.number }}</td><td class="num">{{ bill.created_at|date:"d-m-Y H:i" }}</td></tr>
@@ -29,6 +30,7 @@
   </table>
   <hr>
   <table>
+    {% if bill.discount %}<tr><td>{% translate "Discount" %}</td><td class="num">−{{ bill.discount|inr }}</td></tr>{% endif %}
     {% if not bill.composition %}
     {% for rate in by_rate %}
     <tr><td>{% translate "Taxable" %} @ {{ rate.rate_bp|percent }}</td><td class="num">{{ rate.taxable|inr }}</td></tr>
@@ -44,6 +46,7 @@
     {% if payment.change %}<tr><td>{% translate "Change" %}</td><td class="num">{{ payment.change|inr }}</td></tr>{% endif %}
     {% endif %}
   </table>
+  {% if cancel %}<div>{% translate "Cancelled" %} {{ cancel.created_at|date:"d-m-Y H:i" }} · {{ cancel.approved_by.name }}: {{ cancel.reason }}</div>{% endif %}
   {% if bill.composition %}<div class="center">{% translate "Composition taxable person, not eligible to collect tax on supplies" %}</div>{% endif %}
   <hr>
   {% if desk.business.bill_footer %}<div class="center pre">{{ desk.business.bill_footer }}</div>{% endif %}

@@ -14,7 +14,7 @@ from datetime import date, datetime
 
 from django.db import transaction
 from django.db.models import Max
-from django.utils import timezone
+from django.utils import formats, timezone
 from django.utils.translation import gettext as _
 
 from tn25.billing import calc
@@ -31,6 +31,7 @@ from tn25.billing.models import (
 )
 from tn25.business.models import Business, Counter, Staff
 from tn25.core.billno import financial_year_start, format_bill_number
+from tn25.core.businessday import business_day
 
 
 class BillingError(Exception):
@@ -95,15 +96,24 @@ def issue_bill(
         order = Order.objects.select_for_update().get(pk=order.pk)
         if order.status != Order.Status.OPEN:
             raise BillingError(_("This order has already been billed."))
+        shift = Shift.objects.select_for_update().get(pk=shift.pk)  # a close may have just run
         if shift.status != Shift.Status.OPEN:
             raise BillingError(_("Open a shift before billing."))
         lines = live_lines(order)
         if not lines:
             raise BillingError(_("Add at least one item."))
         business = Business.objects.get(pk=order.business_id)
+        if business_day(now, business.day_cutoff) > shift.business_day:
+            raise BillingError(
+                _("The shift of %(day)s is still open. Close it to start today's bills.")
+                % {"day": formats.date_format(shift.business_day, "j M")}
+            )
         composition = business.gst_scheme == Business.GstScheme.COMPOSITION
         amounts = calc.bill_amounts(
-            [given for _, given in bill_inputs(lines)], order.bill_type, composition
+            [given for _, given in bill_inputs(lines)],
+            order.bill_type,
+            composition,
+            order.discount,
         )
         if expected_total is not None and amounts.total != expected_total:
             raise BillingError(_("The order changed. Check the new total and pay again."))
@@ -138,6 +148,7 @@ def issue_bill(
             token=token,
             business_day=shift.business_day,
             composition=composition,
+            discount=amounts.discount,
             taxable=amounts.taxable,
             cgst=amounts.cgst,
             sgst=amounts.sgst,
@@ -163,6 +174,7 @@ def issue_bill(
                 unit_price=amount.unit_price,
                 gst_rate_bp=amount.gst_rate_bp,
                 hsn_sac=amount.hsn_sac,
+                discount=amount.discount,
                 taxable=amount.taxable,
                 cgst=amount.cgst,
                 sgst=amount.sgst,

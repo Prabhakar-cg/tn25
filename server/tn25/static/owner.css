@@ -125,3 +125,39 @@ body.owner {
 .tag { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--sunken); color: var(--ink-2); }
 .tag.parcel { background: var(--warn-soft); color: var(--warn); }
 .tag.general { background: var(--brand-soft); color: var(--brand-deep); }
+.tag.bad { background: var(--bad-soft, #fbe9e5); color: var(--bad, #c2341f); }
+.bad-text { color: var(--bad, #c2341f); }
+
+/* Dashboard (M6) */
+.day-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -6px 0 16px; }
+.day-pick input[type=date], .day-pick select { width: auto; padding: 7px 10px; border: 1px solid var(--line-2); border-radius: var(--radius-s); font: inherit; background: var(--surface); }
+.fresh { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 14px; margin-bottom: 14px; border-radius: var(--radius-s); background: var(--sunken); font-size: 13px; font-weight: 600; }
+.fresh.behind { background: var(--warn-soft); }
+.fresh p { flex-basis: 100%; margin: 0; font-weight: 500; color: var(--warn); }
+.fresh i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--good, #1f7a4d); }
+.fresh-stale i { background: #d99a1e; }
+.fresh-stale { color: var(--warn); }
+.fresh-offline i { background: var(--bad, #c2341f); }
+.fresh-offline { color: var(--bad, #c2341f); }
+.audit-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 16px; }
+.audit-filters p { margin: 0; }
+.audit-filters input, .audit-filters select { width: auto; }
+.pager { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
+.changes { margin: 4px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--ink-2); }
+@media (max-width: 720px) {
+  .stats { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stat.hero { grid-column: 1 / -1; }
+  .stat { padding: 14px; }
+  .stat strong { font-size: 22px; }
+  .stat.hero strong { font-size: 38px; }
+  .bars { gap: 2px; height: 140px; }
+  .bar small { font-size: 9px; }
+  .owner .panel { padding: 14px; }
+  .owner table.list td, .owner table.list th { padding: 8px 6px; }
+  .owner .table-scroll { overflow-x: auto; }
+  /* One row of menu links that scrolls sideways, instead of four wrapped rows (T641). */
+  .side nav { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; gap: 4px; }
+  .side nav::-webkit-scrollbar { display: none; }
+  .side nav a { flex: none; padding: 8px 10px; }
+  .owner input[type=search] { width: 100%; }
+}

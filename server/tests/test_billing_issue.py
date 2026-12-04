@@ -99,6 +99,8 @@ def test_new_financial_year_starts_a_new_series(setup):
     s = setup
     before = datetime(2027, 3, 31, 18, 29, tzinfo=UTC)  # 23:59 IST
     after = datetime(2027, 3, 31, 18, 31, tzinfo=UTC)  # 00:01 IST on 1 April
+    s["shift"].business_day = before.date()  # a shift opened on 31 March, running past midnight
+    s["shift"].save(update_fields=["business_day"])
     a = issue_bill(order_with(s, (s["coffee"], 1, None)), s["shift"], s["cashier"], now=before)
     b = issue_bill(order_with(s, (s["coffee"], 1, None)), s["shift"], s["cashier"], now=after)
     assert a.bill.number == "A/26-27/000001"
@@ -210,3 +212,18 @@ def test_a_long_parcel_line_is_saved_with_a_translated_suffix(setup):
     packing = bill.lines.get(is_packing=True)
     assert len(packing.name) <= NAME_LIMIT
     assert packing.name.endswith("parcel box charge)")
+
+
+def test_a_shift_left_open_past_its_day_blocks_new_bills(setup):
+    """A forgotten shift must not file today's bills under the day it opened (2026-12-03)."""
+    s = setup
+    order = order_with(s, (s["coffee"], 1, None))
+    # 3:59 AM India on 1 Dec is still the business day of 30 Nov (cutoff 04:00).
+    late = datetime(2026, 11, 30, 22, 29, tzinfo=UTC)
+    assert issue_bill(order, s["shift"], s["cashier"], now=late).bill.business_day == NOV.date()
+    order = order_with(s, (s["coffee"], 1, None))
+    next_morning = datetime(2026, 11, 30, 22, 31, tzinfo=UTC)  # 4:01 AM India, 1 Dec
+    with pytest.raises(BillingError, match="shift of 30 Nov is still open"):
+        issue_bill(order, s["shift"], s["cashier"], now=next_morning)
+    order.refresh_from_db()
+    assert order.status == Order.Status.OPEN
