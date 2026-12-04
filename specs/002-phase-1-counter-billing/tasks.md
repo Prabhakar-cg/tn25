@@ -611,8 +611,143 @@ Decided 2026-12-03 (by Claude, from the spec and plan; Prabha can change any of 
 
 - [x] T650 Trial scenario automated (export a range that crosses 1 April and check the totals
   against the dashboard; import a 50-item menu and see it on the counter after a sync)
-- [ ] T651 Try with Prabha: open both CSVs in Excel on the laptop, import a menu (see Done
-  when); fix what comes up
-- [ ] T652 Local checks, self-review, `pre_pr_check.py`; open PR B after Prabha's OK. Then
-  phase 1 is complete: SC-001 to SC-006 checked and recorded, and the M7 single-PC mode tasks
-  written
+- [x] T651 Try with Prabha: open both CSVs in Excel on the laptop, import a menu (see Done
+  when); fix what comes up. Done 2026-12-04: exports opened fine in Excel; the trial found the
+  counter billing screen pushed to the bottom half (an empty M5 "Not printed" row), fixed. The
+  menu import was not tried on the Pi; Prabha asked to go ahead
+- [x] T652 Local checks, self-review, `pre_pr_check.py`; open PR B after Prabha's OK (PR #29,
+  merged 2026-12-04). SC-001 to SC-006 are recorded below and the M7 tasks are written
+
+---
+
+## Phase 1 success criteria (checked 2026-12-04, after M6)
+
+| | Criterion | Status | Evidence, and what is left |
+|---|---|---|---|
+| SC-001 | 5-item bill in at most 8 taps; every action under 200 ms with 100,000 bills | Speed met; taps not measured | `tests/perf/test_billing_speed.py` passes on the Windows CI runner (median 10–120 ms per action). The tap count for a 5-item cash bill has not been counted by a test or on the laptop: T760 |
+| SC-002 | 300 offline bills sync within 2 minutes of the network returning, none lost or doubled | Partly | Exactly-once push is tested (`tests/test_push.py`: resends, lost answers, races) and the M2 trial synced 10 offline bills. A 300-bill day against the 2-minute limit is not yet tested: T761 |
+| SC-003 | Dashboard, shift reports and GST CSV agree to the paisa | Met | One report function behind all three; `tests/test_dashboard.py` and `tests/test_exports.py` run the 20-bill trial day through sync and compare to the paisa |
+| SC-004 | First-time owner sets up 50 items, 10 tables, 2 cashiers in under 30 minutes | Not measured | The demo hotel was set up in M1; the CSV menu import (M6) makes 50 items one upload. A timed run by someone new: T762 |
+| SC-005 | Test print on a 58 mm and an 80 mm ESC/POS printer (USB and network) and a Windows-driver printer | Partly | Windows-driver printing works (Microsoft Print to PDF on the laptop); ESC/POS output and network printing are tested against fake printers. Waits on a real thermal printer: T763 |
+| SC-006 | Pulling the power during 100 bill issues never skips, repeats or half-saves a number | Met | `tests/test_power_cut.py` with `TN25_POWER_CUTS=100` (100 kills of the counter mid-issue) passed on 2026-12-04 in 65 s: no skipped, repeated or half-saved numbers. CI runs it with 20 kills |
+
+---
+
+## M7 — Single-PC mode (US9)
+
+**Goal**: a small hotel with one Windows PC and no Pi, server or cloud installs Tn25 once. The
+same PC runs the counter and the owner pages, the counter is paired to the local server
+without a code, and everything works with the network unplugged. If the hotel grows, its data
+moves to a Pi, its own server or the cloud.
+
+**Done when**: on the Windows laptop (with the M2 counter removed first), with Wi-Fi
+off, `install.ps1 -SinglePc` sets up both roles; the owner signs in at the owner pages on that
+PC, imports a 10-item menu and adds a cashier; the counter shows them within a minute with no
+pairing code; the cashier issues 20 bills and closes the shift; the owner pages show the day.
+After a restart nothing is lost. The owner pages cannot be opened from Prabha's phone on the
+same Wi-Fi until local-network access is turned on. One nightly backup holds both databases and
+a second copy lands in a chosen folder. The single-PC data then moves to the Pi with bill
+numbers continuing.
+
+**Not in M7**: a second counter or waiter phones in single-PC mode (they need a Pi, a server or
+the cloud), an installer `.exe` or MSI (PowerShell as in M2), automatic updates (phase 3).
+
+Decided 2026-12-04 (by Claude, from the spec and plan; Prabha can change any of these):
+
+- Two Django services on the one PC, not one merged program: the counter (counter mode,
+  `counter.sqlite3`, port 8765) as today, and a server (server mode, `server.sqlite3`, port
+  8766). The counter syncs to `http://127.0.0.1:8766` with the same push and pull code as on
+  the Pi, so single-PC mode adds no second billing path and moving to a Pi later is a re-pair.
+- Server mode without PostgreSQL, Redis or Celery: SQLite, no broker, waitress on 127.0.0.1.
+  Row-level security is replaced by "one business only" (FR-038, FR-042): creating a second
+  business is refused in this mode.
+- `TN25_SINGLE_PC=true` in both services' settings, so code can ask `settings.SINGLE_PC`.
+- Owner pages answer on 127.0.0.1 only. "Allow other devices on this network" is an owner
+  setting, off by default; turning it on re-binds the server service to the PC's LAN address
+  and adds a Windows Firewall rule for private networks only, both undone when it is turned off.
+- Moving out (FR-046) is two management commands: `export_business` writes one signed,
+  versioned archive (JSON per table plus a checksum) on the PC, and `import_business` loads it
+  into an empty business on the Pi or cloud inside one transaction. The counter then re-pairs
+  to the new server and keeps its own number series, so numbers continue.
+
+### Server role on SQLite
+
+- [ ] T701 Server mode on SQLite without Redis: `TN25_SINGLE_PC` setting, Celery off (nothing on
+  the request path needs it since M6), waitress on 127.0.0.1:8766, `ALLOWED_HOSTS` and CSRF
+  trusted origins for loopback. Tests: settings load in both roles with `TN25_SINGLE_PC`
+- [ ] T702 One business only: in single-PC mode the owner sign-up and business setup refuse a
+  second business; owner and device requests are scoped to that one business with the same
+  explicit `business=` filters as today. Tests
+- [ ] T703 Plain-HTTP pairing on loopback: the counter accepts `http://127.0.0.1:<port>` as a
+  server address only in single-PC mode (no CA download or fingerprint step), and refuses
+  plain HTTP for any other host. Tests for both
+
+### Install and pairing (FR-042, FR-043)
+
+- [ ] T710 `install.ps1 -SinglePc`: installs a third WinSW service `Tn25Server` from a new
+  `tn25-server.xml`, creates `server.sqlite3` under the same locked-down data folder, runs
+  migrations, and asks once for the owner's email, password and business name
+- [ ] T711 Automatic pairing: after the server starts, the installer with a
+  new management command and pairs the counter with it at once (no code shown), then starts the
+  worker. Safe to run again: an already paired counter is left alone
+- [ ] T712 Desktop shortcuts: "Tn25 Billing" (as today) and "Tn25 Owner" opening
+  `http://127.0.0.1:8766/owner/` in the normal browser. `update.ps1` knows about the third
+  service. Installer dry run in the `test-counter` CI job covers `-SinglePc`
+
+### Owner pages on this PC only (FR-044)
+
+- [ ] T720 Owner setting "Allow other devices on this network" (off by default, audited). Off:
+  the server refuses requests whose client address is not loopback, even if the bind address is
+  changed by hand. Tests
+- [ ] T721 Turning it on or off re-writes the server service's bind address and the firewall
+  rule (private profile, port 8766 only) through a small privileged helper run by the worker
+  service, and restarts the server service. Tests for the helper's commands; tried on the laptop
+
+### Backups (FR-045)
+
+- [ ] T730 One nightly backup holds both databases (SQLite online backup of each, then one zip
+  with a manifest), keeping the last 7 as today
+- [ ] T731 Owner setting "Second copy folder" (a USB drive or a OneDrive folder): each nightly
+  zip is also copied there; a missing folder (USB drive taken out) shows a warning on the owner
+  pages instead of failing the backup. Tests
+
+### Moving to a Pi, a server or the cloud (FR-046)
+
+- [ ] T740 `export_business`: one archive with every row of the business (menu, staff, tables,
+  settings, orders, bills, credit notes, shifts, audit events, number series), a format version
+  and a SHA-256 of each part. Tests: round trip on SQLite and PostgreSQL
+- [ ] T741 `import_business` on the target server: refuses a non-empty target, checks versions
+  and checksums, loads in one transaction keeping every UUID, `created_at` and audit row
+  unchanged (issued bills are copied, never edited). Tests including RLS on the target
+- [ ] T742 Re-pair after the move: the counter's next number continues its series on the new
+  server; the old single-PC server service is stopped and marked "moved". Test: bills before and
+  after the move have no gap or repeat
+
+### Phase 1 criteria still open
+
+- [ ] T760 SC-001: a test that counts the taps (clicks and key presses) for a 5-item General bill
+  paid in cash on the cashier screen and fails above 8
+- [ ] T761 SC-002: a test that queues a 300-bill offline day (with lines, payments and audit
+  rows) and pushes it to a real server process, checking every bill arrives once and the push
+  finishes within 2 minutes; then a 300-bill try on the laptop and Pi
+- [ ] T762 SC-004: a timed setup by someone who has not seen Tn25 (50 items through the CSV
+  import, 10 tables, 2 cashiers), noting where they got stuck
+- [ ] T763 SC-005: test print on a real 58 mm and 80 mm ESC/POS printer over USB and the
+  network, when one is bought
+
+### Carried over from the PR #28 and #29 reviews
+
+- [ ] T770 Dashboard freshness uses `DeviceToken.last_seen_at`, which any authenticated contact
+  sets; consider a separate time of the last accepted push
+- [ ] T771 Dashboard top-items test: include a cancelled bill with a payment to show it is left
+  out
+- [ ] T772 Menu import: a PostgreSQL test with two overlapping "Save all" confirmations, showing
+  the second sees the first's items as No change
+
+### Trying it
+
+- [ ] T780 Trial scenario automated where it can be (single-PC settings, one-business rule,
+  loopback refusal, backup zip, export and import round trip)
+- [ ] T781 Try with Prabha on the laptop (see Done when); fix what comes up
+- [ ] T782 Local checks, self-review, `pre_pr_check.py`; open the M7 pull request after
+  Prabha's OK
