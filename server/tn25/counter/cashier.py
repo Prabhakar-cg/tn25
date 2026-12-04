@@ -105,10 +105,16 @@ def try_pin(config: CounterConfig, counter: Counter, staff: Staff, pin: str) -> 
     failure sets the lock in the same statement that counts it, so a right PIN cannot slip in
     between the count and the lock.
     """
+    return _count_pin(config, counter, staff, staff.check_pin(pin))
+
+
+def _count_pin(config: CounterConfig, counter: Counter, staff: Staff, right: bool) -> bool:
+    """``try_pin`` once the PIN has been checked, so a caller that already hashed it can pass the
+    answer in instead of hashing it again (each check is a deliberately slow PBKDF2)."""
     rows = CounterConfig.objects.filter(pk=config.pk)
     now = timezone.now()
     unlocked = Q(pin_locked_until__isnull=True) | Q(pin_locked_until__lte=now)
-    if staff.check_pin(pin):
+    if right:
         if not rows.filter(unlocked).update(pin_failures=0, pin_locked_until=None):
             config.refresh_from_db(fields=["pin_failures", "pin_locked_until"])
             return False  # locked, by this attempt's neighbour or earlier
@@ -139,9 +145,11 @@ def owner_approval(config: CounterConfig, counter: Counter, pin: str) -> Staff |
     )
     if not owners:
         return None
-    owner = next((o for o in owners if o.check_pin(pin)), owners[0])
-    if try_pin(config, counter, owner, pin):
-        return owner
+    # Hash the PIN once per owner and reuse the answer: hashing it again inside try_pin made
+    # every approval pay for two PBKDF2 runs and pushed cancel past 200 ms on slow PCs.
+    matched = next((o for o in owners if o.check_pin(pin)), None)
+    if _count_pin(config, counter, matched or owners[0], matched is not None):
+        return matched
     return None
 
 
