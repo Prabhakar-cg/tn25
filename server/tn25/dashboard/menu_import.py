@@ -127,7 +127,13 @@ def _variants(text: str, errors: list[str]) -> list[tuple[str, int]]:
         if not sep or not name.strip():
             errors.append(_("Write variants as Half:60; Full:100."))
             return []
-        found.append((name.strip()[:32], _money(price, _("Variant price"), errors)))
+        if not price.strip():
+            errors.append(_("Give a price for variant %(name)s.") % {"name": name.strip()})
+            return []
+        if len(name.strip()) > 32:
+            errors.append(_("Variant name is longer than 32 characters."))
+            return []
+        found.append((name.strip(), _money(price, _("Variant price"), errors)))
     names = [name.lower() for name, _price in found]
     if len(names) != len(set(names)):
         errors.append(_("The same variant is listed twice."))
@@ -172,7 +178,11 @@ def plan(text: str, business: Business) -> Plan:
             return cells[index].strip() if index is not None and index < len(cells) else ""
 
         errors: list[str] = []
-        row = Row(line=number, category=cell("category")[:60], name=cell("name")[:80])
+        row = Row(line=number, category=cell("category"), name=cell("name"))
+        if len(row.category) > 60:
+            errors.append(_("Category is longer than 60 characters."))
+        if len(row.name) > 80:
+            errors.append(_("Name is longer than 80 characters."))
         if not row.category:
             errors.append(_("Category is empty."))
         if not row.name:

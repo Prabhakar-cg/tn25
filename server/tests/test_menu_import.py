@@ -78,6 +78,8 @@ def test_bad_rows_are_listed_and_nothing_is_saved(owner_client, business):
         "Tiffin,Kesari,4,,5,,\n"  # no price
         "Meals,Thali,5,,5,Half 60,\n"  # bad variants
         "Tiffin,Coffee,TOOLONGCODE,20,5,,\n"
+        "Meals,Mini,8,,5,Half:; Full:90,\n"  # a variant with no price
+        f"Tiffin,{'A' * 81},9,10,5,,\n"  # name too long
         "Tiffin,Tea,7,15,5,,\n"  # fine
     )
     page = upload(owner_client, text).content.decode()
@@ -90,6 +92,8 @@ def test_bad_rows_are_listed_and_nothing_is_saved(owner_client, business):
         "Give a price, or variants with prices",
         "Write variants as Half:60; Full:100",
         "Code is longer than 8 characters",
+        "Give a price for variant Half",
+        "Name is longer than 80 characters",
         "Nothing has been saved",
     ):
         assert message in page, message
@@ -123,6 +127,8 @@ def test_rates_amounts_and_variants_are_read_carefully(business):
     assert (juice.price, juice.gst_rate_bp) == (125050, 250)
     assert lassi.gst_rate_bp == 500  # the default
     assert shake.variants == [("Small", 6000), ("Large", 9000)] and shake.packing_charge == 500
+    free = menu_import.plan(HEADER + "Drinks,Water,,,0,Small:0,\n", business)
+    assert free.ok and free.rows[0].variants == [("Small", 0)]  # an explicit zero is a price
 
 
 def test_a_500_item_file(owner_client, business):
