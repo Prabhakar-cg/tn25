@@ -43,6 +43,8 @@ TYPES: dict[str, tuple[Any, tuple[str, ...]]] = {
             "business.changed",
             "counter.changed",
             "pin.changed",
+            "export.downloaded",
+            "menu.imported",
         ),
     ),
     "logins": (_("Sign-ins and locked PINs"), ("cashier.signed_in", "pin.locked")),
@@ -62,9 +64,11 @@ LABELS = {
     "credit_note.issued": _("Credit note"),
     "credit_note.reprinted": _("Credit note printed again"),
     "day.close": _("Day closed"),
+    "export.downloaded": _("Export downloaded"),
     "day.pause": _("Billing paused"),
     "day.resume": _("Billing resumed"),
     "item.changed": _("Menu item changed"),
+    "menu.imported": _("Menu imported from a file"),
     "kitchen.item_removed": _("Sent item removed"),
     "order.discount": _("Discount"),
     "order.discount_removed": _("Discount removed"),
@@ -91,6 +95,8 @@ MONEY = {
     "total",
 }
 HIDDEN = {"cashier"}
+# Keys that name what changed: shown even when before and after are the same.
+NAMES = {"variant"}
 
 # Names for the fields audit events record; any other field shows its own name.
 FIELDS = {
@@ -98,7 +104,13 @@ FIELDS = {
     "business_day": _("business day"),
     "counted": _("counted"),
     "difference": _("difference"),
+    "added": _("added"),
+    "changed": _("changed"),
+    "rows": _("rows"),
     "expected": _("expected"),
+    "file": _("file"),
+    "from": _("from"),
+    "to": _("to"),
     "kind": _("kind"),
     "name": _("name"),
     "number": _("number"),
@@ -113,6 +125,7 @@ FIELDS = {
     "table": _("table"),
     "total": _("total"),
     "value": _("value"),
+    "variant": _("variant"),
 }  # shown as "who did it" instead
 
 
@@ -289,6 +302,8 @@ def describe(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
         old, new = before.get(key), after.get(key)
         if key in before and key in after:
             if old == new:
+                if key in NAMES:
+                    lines.append(f"{name}: {_value(key, new)}")
                 continue
             old_text = _value(key, old, before.get("kind") == "percent")
             lines.append(f"{name}: {old_text} → {_value(key, new, after.get('kind') == 'percent')}")

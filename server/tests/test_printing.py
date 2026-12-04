@@ -9,14 +9,18 @@ receive, the same way ``manage.py fake_printer`` does on the Pi.
 from __future__ import annotations
 
 import io
+import re
 import socket
 import socketserver
 import threading
 import time
 from contextlib import contextmanager
+from pathlib import Path
 
 import pytest
+from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
 from PIL import Image
 
 from tn25.audit.models import AuditEvent
@@ -514,3 +518,19 @@ def test_coins_are_read_the_same_way_as_the_live_count(client, on_shift):
     page = client.post("/counter/shift/close/", {"n500": "2", "coins": "50."}).content.decode()
     assert "Enter the coins like 35 or 35.50" in page
     assert Shift.objects.get().status == "open"
+
+
+def test_an_empty_print_status_takes_no_room_on_the_screen(client, on_shift):
+    """With nothing to report, the status row is truly empty, so the screen keeps its height.
+
+    A newline inside it once kept it on screen as a blank grid row that pushed the item buttons
+    to the bottom half of the billing screen.
+    """
+    with override_settings(IS_COUNTER=True, TN25_MODE="counter"):
+        page = client.get("/counter/bill/").content.decode()
+    assert re.search(r'<div id="print-status"[^>]*></div>', page)
+    css = (Path(settings.BASE_DIR) / "tn25" / "static" / "counter.css").read_text()
+    assert "grid-template-rows: auto auto 1fr auto" in css
+    # The empty notice must stay in the grid (no display: none), or the screen leaves the 1fr row.
+    empty = re.search(r"\.print-status:empty\s*\{([^}]*)\}", css)
+    assert empty and "display" not in empty.group(1) and "padding: 0" in empty.group(1)

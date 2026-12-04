@@ -155,4 +155,9 @@ body.owner {
   .owner .panel { padding: 14px; }
   .owner table.list td, .owner table.list th { padding: 8px 6px; }
   .owner .table-scroll { overflow-x: auto; }
+  /* One row of menu links that scrolls sideways, instead of four wrapped rows (T641). */
+  .side nav { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; gap: 4px; }
+  .side nav::-webkit-scrollbar { display: none; }
+  .side nav a { flex: none; padding: 8px 10px; }
+  .owner input[type=search] { width: 100%; }
 }

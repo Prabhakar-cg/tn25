@@ -1,0 +1,46 @@
+{% extends "owner/base.html" %}{% load i18n tn25 %}
+{% block title %}{% translate "Import menu" %}{% endblock %}
+{% block content %}
+<p><a href="{% url 'owner-items' %}">{% translate "Back to the menu" %}</a></p>
+<h1>{% translate "Import menu from a CSV file" %}</h1>
+<div class="panel">
+  <p>{% translate "One row per item, with these columns: category, name, code, price, gst_rate, variants, parcel_charge. Prices are in rupees. Write variants as Half:120; Full:200. Items you already have are matched by code, or by name in the same category, and updated." %}</p>
+  <p><a href="{% url 'owner-menu-sample' %}">{% translate "Download a sample file" %}</a> · <span class="muted">{% translate "In Excel, save as \"CSV UTF-8\" so Tamil names are kept." %}</span></p>
+  <form method="post" enctype="multipart/form-data" class="inline-row">{% csrf_token %}
+    <p><label for="menu-file">{% translate "Menu file (CSV)" %}</label><br><input type="file" id="menu-file" name="file" accept=".csv,text/csv" required></p>
+    <p><button type="submit" class="secondary">{% translate "Check the file" %}</button></p>
+  </form>
+  {% if error %}<p class="notice bad">{{ error }}</p>{% endif %}
+</div>
+{% if plan %}
+<div class="panel table-scroll">
+  {% for message in plan.errors %}<p class="notice bad">{{ message }}</p>{% endfor %}
+  {% if plan.rows %}
+  <h2>{% blocktranslate with a=plan.rows|length %}{{ a }} rows{% endblocktranslate %}</h2>
+  <p><span class="tag general">{% translate "Add" %} {{ plan.count_add }}</span> <span class="tag">{% translate "Change" %} {{ plan.count_change }}</span> <span class="tag">{% translate "No change" %} {{ plan.count_same }}</span></p>
+  <table class="list">
+    <tr><th>{% translate "Row" %}</th><th>{% translate "Category" %}</th><th>{% translate "Item" %}</th><th>{% translate "Code" %}</th><th class="num">{% translate "Price" %}</th><th class="num">{% translate "GST" %}</th><th class="num">{% translate "Parcel charge" %}</th><th>{% translate "Result" %}</th></tr>
+    {% for row in plan.rows %}
+    <tr>
+      <td class="muted">{{ row.line }}</td><td>{{ row.category }}</td>
+      <td>{{ row.name }}{% for name, price in row.variants %}<br><span class="muted">{{ name }} {{ price|inr }}</span>{% endfor %}</td>
+      <td>{{ row.code }}</td>
+      <td class="num">{% if not row.variants %}{{ row.price|inr }}{% endif %}</td>
+      <td class="num">{{ row.gst_rate_bp|percent }}</td>
+      <td class="num">{% if row.packing_charge %}{{ row.packing_charge|inr }}{% endif %}</td>
+      <td>{% if row.errors %}{% for message in row.errors %}<span class="bad-text">{{ message }}</span><br>{% endfor %}
+        {% elif row.action == "add" %}<span class="tag general">{% translate "Add" %}</span>
+        {% elif row.action == "change" %}<span class="tag">{% translate "Change" %}</span> <span class="muted">{{ row.changes|join:", " }}</span>
+        {% else %}<span class="muted">{% translate "No change" %}</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+  {% if plan.ok %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="confirm" value="1"><p><button type="submit">{% translate "Save all" %}</button></p></form>
+  {% else %}
+  <p class="notice warn">{% translate "Fix the rows marked in red in the file and check it again. Nothing has been saved." %}</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

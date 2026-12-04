@@ -588,28 +588,28 @@ Decided 2026-12-03 (by Claude, from the spec and plan; Prabha can change any of 
 
 ### Exports (FR-036)
 
-- [ ] T630 [US8] Bills CSV for a date range (and counter): one row per bill with number, date
+- [x] T630 [US8] Bills CSV for a date range (and counter): one row per bill with number, date
   and time, counter, type, table, items value, discount, taxable value, CGST, SGST, total,
   payment, status (issued, cancelled), and one row per credit note as a negative. Streams;
   UTF-8 with BOM. Tests including 31 March and 1 April (two financial years in one file)
-- [ ] T631 [US8] GST summary CSV for a date range by rate: taxable value, CGST, SGST, total tax,
+- [x] T631 [US8] GST summary CSV for a date range by rate: taxable value, CGST, SGST, total tax,
   with credit notes taken off and a totals row; agrees with the bills CSV and the dashboard
   (SC-003). Composition-scheme businesses get turnover only. Tests
-- [ ] T632 [US8] Export page with quick ranges (today, yesterday, this month, last month, this
+- [x] T632 [US8] Export page with quick ranges (today, yesterday, this month, last month, this
   financial year) and an audit event for each download
 
 ### Owner setup polish
 
-- [ ] T640 Menu import from CSV (category, name, code, price, GST rate, variants, parcel
+- [x] T640 Menu import from CSV (category, name, code, price, GST rate, variants, parcel
   charge): a preview of what will be added or changed with errors per row, then one save; the
   owner's existing items are matched by code. A sample CSV to download. Tests with bad rows,
   Tamil names and a 500-item file
-- [ ] T641 Owner pages polish from the M1–M5 trials: navigation on a phone, empty states, and
+- [x] T641 Owner pages polish from the M1–M5 trials: navigation on a phone, empty states, and
   every list paged or searchable once it passes 50 rows
 
 ### Before PR B
 
-- [ ] T650 Trial scenario automated (export a range that crosses 1 April and check the totals
+- [x] T650 Trial scenario automated (export a range that crosses 1 April and check the totals
   against the dashboard; import a 50-item menu and see it on the counter after a sync)
 - [ ] T651 Try with Prabha: open both CSVs in Excel on the laptop, import a menu (see Done
   when); fix what comes up

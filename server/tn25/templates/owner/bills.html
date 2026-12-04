@@ -8,8 +8,8 @@
   {% if next %}<a href="?day={{ next|date:'Y-m-d' }}">{% translate "Next day" %}</a>{% endif %}
   {% if day != today %}<a href="?">{% translate "Today" %}</a>{% endif %}
 </p>
-<p class="muted">{% translate "Bills appear here a few seconds after the counter saves them, when it is online. Day totals and exports come later." %}</p>
-<div class="panel">
+<p class="muted">{% translate "Bills appear here a few seconds after the counter saves them, when it is online." %} <a href="{% url 'owner-export' %}">{% translate "Export bills for your accountant" %}</a></p>
+<div class="panel table-scroll">
 <table class="list">
   <tr><th>{% translate "Bill" %}</th><th>{% translate "Time" %}</th><th>{% translate "Type" %}</th><th>{% translate "Cashier" %}</th><th class="num">{% translate "Total" %}</th><th>{% translate "Received" %}</th></tr>
   {% for bill in bills %}
@@ -18,5 +18,6 @@
   <tr><td colspan="6" class="muted">{% translate "No bills for this day yet." %}</td></tr>
   {% endfor %}
 </table>
+{% with extra="day="|add:day_iso %}{% include "owner/_pager.html" %}{% endwith %}
 </div>
 {% endblock %}
