@@ -204,6 +204,26 @@ def test_discount_needs_the_owner_pin_and_is_issued_on_the_bill(client, on_shift
     assert "Discount" in page and f"{MINUS}₹10.00" in page
 
 
+def test_an_owner_pin_is_hashed_once_per_owner(client, on_shift, monkeypatch):
+    """The PIN hash is slow on purpose; hashing it twice pushed cancel past 200 ms in CI."""
+    from tn25.business import pins
+
+    calls: list[str] = []
+    real = pins.check_pin
+
+    def counted(pin: str, encoded: str) -> bool:
+        calls.append(pin)
+        return real(pin, encoded)
+
+    monkeypatch.setattr(pins, "check_pin", counted)
+    add(client, "5")
+    assert "Discount approved" in discount(client, "10")
+    assert len(calls) == 1
+    calls.clear()
+    assert "Wrong owner PIN" in discount(client, "10", pin="0000")
+    assert len(calls) == Staff.objects.filter(role="owner", hidden=False).count()
+
+
 def test_a_discount_can_be_taken_off_without_a_pin(client, on_shift):
     add(client, "1")
     discount(client, "5", kind="flat")
