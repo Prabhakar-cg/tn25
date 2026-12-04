@@ -663,12 +663,15 @@ Decided 2026-12-04 (by Claude, from the spec and plan; Prabha can change any of 
   business is refused in this mode.
 - `TN25_SINGLE_PC=true` in both services' settings, so code can ask `settings.SINGLE_PC`.
 - Owner pages answer on 127.0.0.1 only. "Allow other devices on this network" is an owner
-  setting, off by default; turning it on re-binds the server service to the PC's LAN address
-  and adds a Windows Firewall rule for private networks only, both undone when it is turned off.
-- Moving out (FR-046) is two management commands: `export_business` writes one signed,
-  versioned archive (JSON per table plus a checksum) on the PC, and `import_business` loads it
-  into an empty business on the Pi or cloud inside one transaction. The counter then re-pairs
-  to the new server and keeps its own number series, so numbers continue.
+  setting, off by default; turning it on makes the server service listen on the PC's LAN
+  address as well as 127.0.0.1 (the counter keeps syncing over loopback) and adds a Windows Firewall rule for private networks only, both undone when it is turned off.
+- Moving out (FR-046) is two management commands: `export_business` writes one versioned
+  archive (JSON per table plus a SHA-256 of each part, to catch a damaged copy) on the PC, and
+  `import_business` loads it into an empty business on the Pi or cloud inside one transaction.
+  The archive is not signed: the signing key would sit on the same PC, so a signature would
+  prove nothing. Only a server admin signed in on the target can run the import, and it shows
+  the business name and row counts before loading. The counter then re-pairs to the new server
+  and keeps its own number series, so numbers continue.
 
 ### Server role on SQLite
 
@@ -686,9 +689,12 @@ Decided 2026-12-04 (by Claude, from the spec and plan; Prabha can change any of 
 
 - [ ] T710 `install.ps1 -SinglePc`: installs a third WinSW service `Tn25Server` from a new
   `tn25-server.xml`, creates `server.sqlite3` under the same locked-down data folder, runs
-  migrations, and asks once for the owner's email, password and business name
-- [ ] T711 Automatic pairing: after the server starts, the installer with a
-  new management command and pairs the counter with it at once (no code shown), then starts the
+  migrations, and asks once for the owner's email, password and business name. It creates the
+  owner and the business from those answers with the same code as the first-login setup (T114),
+  so the owner can sign in straight away and the setup page is not shown again
+- [ ] T711 Automatic pairing: after the server starts and T710 has created the business, the
+  installer runs a new management command, `pair_local_counter`, on the server to register the
+  counter as a device and pairs the counter with it at once (no code shown), then starts the
   worker. Safe to run again: an already paired counter is left alone
 - [ ] T712 Desktop shortcuts: "Tn25 Billing" (as today) and "Tn25 Owner" opening
   `http://127.0.0.1:8766/owner/` in the normal browser. `update.ps1` knows about the third
@@ -699,14 +705,19 @@ Decided 2026-12-04 (by Claude, from the spec and plan; Prabha can change any of 
 - [ ] T720 Owner setting "Allow other devices on this network" (off by default, audited). Off:
   the server refuses requests whose client address is not loopback, even if the bind address is
   changed by hand. Tests
-- [ ] T721 Turning it on or off re-writes the server service's bind address and the firewall
+- [ ] T721 Turning it on or off re-writes the server service's bind addresses (127.0.0.1 always,
+  plus the LAN address when on) and the firewall
   rule (private profile, port 8766 only) through a small privileged helper run by the worker
   service, and restarts the server service. Tests for the helper's commands; tried on the laptop
 
 ### Backups (FR-045)
 
 - [ ] T730 One nightly backup holds both databases (SQLite online backup of each, then one zip
-  with a manifest), keeping the last 7 as today
+  with a manifest), keeping the last 7 as today. The server is backed up first and the counter
+  second, so the counter's copy always holds every number the server's copy holds. On restore
+  the counter does not issue bills until its next number is above the highest number on the
+  server. Test: sync a bill between the two backups, restore, and the next bill number is not
+  already used
 - [ ] T731 Owner setting "Second copy folder" (a USB drive or a OneDrive folder): each nightly
   zip is also copied there; a missing folder (USB drive taken out) shows a warning on the owner
   pages instead of failing the backup. Tests
@@ -715,7 +726,7 @@ Decided 2026-12-04 (by Claude, from the spec and plan; Prabha can change any of 
 
 - [ ] T740 `export_business`: one archive with every row of the business (menu, staff, tables,
   settings, orders, bills, credit notes, shifts, audit events, number series), a format version
-  and a SHA-256 of each part. Tests: round trip on SQLite and PostgreSQL
+  and a SHA-256 of each part (not signed; see the decision above). Tests: round trip on SQLite and PostgreSQL
 - [ ] T741 `import_business` on the target server: refuses a non-empty target, checks versions
   and checksums, loads in one transaction keeping every UUID, `created_at` and audit row
   unchanged (issued bills are copied, never edited). Tests including RLS on the target
@@ -728,8 +739,9 @@ Decided 2026-12-04 (by Claude, from the spec and plan; Prabha can change any of 
 - [ ] T760 SC-001: a test that counts the taps (clicks and key presses) for a 5-item General bill
   paid in cash on the cashier screen and fails above 8
 - [ ] T761 SC-002: a test that queues a 300-bill offline day (with lines, payments and audit
-  rows) and pushes it to a real server process, checking every bill arrives once and the push
-  finishes within 2 minutes; then a 300-bill try on the laptop and Pi
+  rows) and pushes it to a real server process. The clock starts when the test brings the
+  network back (so any wait before the worker starts pushing counts) and stops when all 300
+  bills have arrived; it must be under 2 minutes, with every bill arriving once; then a 300-bill try on the laptop and Pi
 - [ ] T762 SC-004: a timed setup by someone who has not seen Tn25 (50 items through the CSV
   import, 10 tables, 2 cashiers), noting where they got stuck
 - [ ] T763 SC-005: test print on a real 58 mm and 80 mm ESC/POS printer over USB and the
