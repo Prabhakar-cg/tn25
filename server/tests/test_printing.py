@@ -531,3 +531,6 @@ def test_an_empty_print_status_takes_no_room_on_the_screen(client, on_shift):
     assert re.search(r'<div id="print-status"[^>]*></div>', page)
     css = (Path(settings.BASE_DIR) / "tn25" / "static" / "counter.css").read_text()
     assert "grid-template-rows: auto auto 1fr auto" in css
+    # The empty notice must stay in the grid (no display: none), or the screen leaves the 1fr row.
+    empty = re.search(r"\.print-status:empty\s*\{([^}]*)\}", css)
+    assert empty and "display" not in empty.group(1) and "padding: 0" in empty.group(1)

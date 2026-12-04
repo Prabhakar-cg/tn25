@@ -5,8 +5,9 @@ and parcel charge. ``plan`` reads it and says, row by row, what would be added o
 what is wrong; nothing is saved. ``apply`` saves a plan with no errors in one transaction.
 
 Existing items are matched by code, or by name in the same category when the row has no code,
-so importing the same file twice changes nothing. Variants are written as ``Half:60; Full:100``
-and matched by name; variants missing from the file are left as they are.
+so importing the same file twice changes nothing. A row with no code keeps the item's code.
+Variants are written as ``Half:60; Full:100`` and matched by name; variants missing from the
+file are left as they are.
 """
 
 from __future__ import annotations
@@ -157,6 +158,7 @@ def plan(text: str, business: Business) -> Plan:
     )
     seen_codes: dict[str, int] = {}
     seen_names: dict[tuple[str, str], int] = {}
+    seen_items: dict[Any, int] = {}
 
     for number, cells in enumerate(reader, start=2):
         if not any(cell.strip() for cell in cells):
@@ -201,6 +203,13 @@ def plan(text: str, business: Business) -> Plan:
         if key in seen_names:
             errors.append(_("The same item is also on row %(row)d.") % {"row": seen_names[key]})
         seen_names[key] = number
+        if row.item is not None:
+            if row.item.pk in seen_items:
+                errors.append(
+                    _("Row %(row)d already changes the same item.")
+                    % {"row": seen_items[row.item.pk]}
+                )
+            seen_items.setdefault(row.item.pk, number)
 
         row.errors = errors
         if row.item is not None:
@@ -218,7 +227,7 @@ def _changes(row: Row, item: MenuItem) -> list[str]:
         found.append(_("category"))
     if item.name != row.name:
         found.append(_("name"))
-    if (item.code or "") != row.code:
+    if row.code and (item.code or "") != row.code:
         found.append(_("code"))
     if not row.variants and item.price != row.price:
         found.append(_("price"))
@@ -228,12 +237,23 @@ def _changes(row: Row, item: MenuItem) -> list[str]:
         found.append(_("parcel charge"))
     if item.hidden:
         found.append(_("shown again"))
-    current = {v.name.lower(): v.price for v in item.variants.all()}
+    current = {v.name.lower(): (v.price, v.packing_charge) for v in item.variants.all()}
     for name, price in row.variants:
-        if current.get(name.lower()) != price:
+        if current.get(name.lower()) != (price, row.packing_charge):
             found.append(_("variants"))
             break
     return found
+
+
+def plan_and_apply(text: str, business: Business, user: Any) -> tuple[Plan, dict[str, int] | None]:
+    """Check the file again and save it under the business lock, so two presses of "Save all"
+    cannot both add the same items. Returns the plan, and the counts when it was saved."""
+    with transaction.atomic():
+        Business.objects.select_for_update().filter(pk=business.pk).exists()
+        result = plan(text, business)
+        if not result.ok:
+            return result, None
+        return result, apply(result, business, user)
 
 
 def apply(result: Plan, business: Business, user: Any) -> dict[str, int]:
@@ -259,7 +279,8 @@ def apply(result: Plan, business: Business, user: Any) -> dict[str, int]:
             before = {"price": item.price, "packing_charge": item.packing_charge}
             item.category = category
             item.name = row.name
-            item.code = row.code
+            if row.code or row.item is None:
+                item.code = row.code
             if not row.variants:
                 item.price = row.price
             item.gst_rate_bp = row.gst_rate_bp
@@ -271,10 +292,18 @@ def apply(result: Plan, business: Business, user: Any) -> dict[str, int]:
                 variant = current.get(name.lower()) or Variant(
                     business=business, item=item, name=name, position=position
                 )
-                if variant.pk is None or variant.price != price:
+                old = {"price": variant.price, "packing_charge": variant.packing_charge}
+                new = {"price": price, "packing_charge": row.packing_charge}
+                if variant.pk is None or old != new:
+                    existed = variant.pk is not None
                     variant.price = price
                     variant.packing_charge = row.packing_charge
                     variant.save()
+                    if existed:  # a variant's price is a price too (audit trail)
+                        audit.record(
+                            business.pk, "price.changed", variant, user=user,
+                            before={"variant": name, **old}, after={"variant": name, **new},
+                        )  # fmt: skip
             if row.item is None:
                 added += 1
             else:

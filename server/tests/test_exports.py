@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
 from django.utils import timezone
+from hypothesis import given
+from hypothesis import strategies as st
 
 from tn25.audit.models import AuditEvent
 from tn25.business.models import Business, Counter, Staff
@@ -41,6 +45,17 @@ def test_rupees_is_integer_arithmetic():
     assert exports.rupees(-123456) == "-1234.56"
     assert exports.rupees(10_000_000_00) == "10000000.00"
     assert [exports.percent(bp) for bp in (0, 500, 250, 1800)] == ["0%", "5%", "2.5%", "18%"]
+
+
+@given(st.integers(min_value=-(10**13), max_value=10**13))
+def test_rupees_reads_back_to_the_same_paise(value):
+    text = exports.rupees(value)
+    assert re.fullmatch(r"-?\d+\.\d{2}", text) and paise(text) == value
+
+
+@given(st.integers(min_value=0, max_value=10_000))
+def test_percent_reads_back_to_the_same_basis_points(bp):
+    assert Decimal(exports.percent(bp).rstrip("%")) * 100 == bp
 
 
 def test_m6_trial_exports_agree_with_the_dashboard(client, desk):  # noqa: F811
@@ -165,3 +180,34 @@ def test_exports_see_only_their_own_business(as_plain_role):  # noqa: F811
         chosen = exports.Range(date(2026, 1, 1), date(2026, 12, 31))
         assert list(exports.bill_rows(other, chosen))[1:] == []
         assert exports.gst_by_rate(other, chosen) == []
+
+
+@pytest.mark.rls
+def test_a_download_streams_inside_the_owners_business_scope(
+    owner_client,
+    business,
+    two_counters,  # noqa: F811
+    as_plain_role,  # noqa: F811
+):
+    """The file is written after the request's scope has ended, so the stream takes its own."""
+    from tn25.core import rls
+
+    t = two_counters
+    with rls.bypass():
+        _bill(business, t["a"], t["cashier"], t["sa"], 1, timezone.now(), t["day"])
+    day = t["day"].isoformat()
+    rows = read(owner_client.get("/owner/export/bills.csv", {"start": day, "end": day}))
+    assert len(rows) == 2
+    gst = read(owner_client.get("/owner/export/gst.csv", {"start": day, "end": day}))
+    assert gst[-1][5] == "105.00"
+
+
+def test_free_text_never_opens_as_a_formula():
+    assert exports.text('=HYPERLINK("x")') == '\'=HYPERLINK("x")'
+    assert [exports.text(v) for v in ("+1", "-2", "@a", "T1", "")] == [
+        "'+1",
+        "'-2",
+        "'@a",
+        "T1",
+        "",
+    ]

@@ -23,6 +23,7 @@ from django.utils.translation import gettext as _
 
 from tn25.billing.models import Bill, BillLine, BillType, CreditNote, CreditNoteLine, Payment
 from tn25.business.models import Business, Counter
+from tn25.core import rls
 
 BOM = "﻿"
 CHUNK = 2000
@@ -81,11 +82,24 @@ class _Echo:
         return value
 
 
-def stream(rows: Iterable[list[str]]) -> Iterator[str]:
+def text(value: str) -> str:
+    """Text typed by staff (a counter or table name) must never open as a formula in Excel."""
+    return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
+
+
+def stream(rows: Iterable[list[str]], business_id: Any = None) -> Iterator[str]:
+    """CSV text for Excel. The response is written after the request's business scope has
+    ended, so the rows are read inside a scope of their own (row-level security on PostgreSQL).
+    """
     writer = csv.writer(_Echo())
     yield BOM
-    for row in rows:
-        yield writer.writerow(row)
+    if business_id is None:
+        for row in rows:
+            yield writer.writerow(row)
+        return
+    with rls.business_scope(business_id):
+        for row in rows:
+            yield writer.writerow(row)
 
 
 # --- Bills (T630) --------------------------------------------------------------------------
@@ -129,7 +143,7 @@ def bill_rows(business: Business, chosen: Range) -> Iterator[list[str]]:
             note.number,
             note.business_day.isoformat(),
             timezone.localtime(note.created_at).strftime("%H:%M"),
-            note.counter.name,
+            text(note.counter.name),
             str(_("Credit note")),
             note.bill.number,
             rupees(-note.taxable),
@@ -162,9 +176,9 @@ def _bill_chunk(
             number,
             day.isoformat(),
             made.astimezone(zone).strftime("%H:%M"),
-            counters.get(counter, ""),
+            text(counters.get(counter, "")),
             types.get(kind, kind),
-            table,
+            text(table),
             rupees(taxable + discount),
             rupees(discount),
             rupees(taxable),

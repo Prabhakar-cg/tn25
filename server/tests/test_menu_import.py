@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from hypothesis import given
+from hypothesis import strategies as st
 
 from tn25.audit.models import AuditEvent
 from tn25.dashboard import menu_import
@@ -148,3 +150,62 @@ def test_m6_trial_a_50_item_menu_reaches_the_counter(client, business):
     assert len(items) == 50 and "பிரியாணி" in items
     assert sum(r["model"] == "menu.Variant" for r in records) == 2
     assert sum(r["model"] == "menu.Category" for r in records) == 6
+
+
+def test_a_row_with_no_code_keeps_the_items_code(owner_client, business):
+    food = Category.objects.create(business=business, name="Tiffin")
+    idli = MenuItem.objects.create(
+        business=business, category=food, name="Idli", code="1", price=3000
+    )
+    page = upload(owner_client, HEADER + "Tiffin,Idli,,30,5,,\n").content.decode()
+    assert "No change 1" in page
+    owner_client.post("/owner/menu/import/", {"confirm": "1"})
+    idli.refresh_from_db()
+    assert idli.code == "1"
+
+
+def test_two_rows_cannot_change_the_same_item(owner_client, business):
+    food = Category.objects.create(business=business, name="Tiffin")
+    MenuItem.objects.create(business=business, category=food, name="Idli", code="1", price=3000)
+    text = HEADER + "Tiffin,Idli (2 pcs),1,35,5,,\nTiffin,Idli,,30,5,,\n"
+    page = upload(owner_client, text).content.decode()
+    assert "Row 2 already changes the same item" in page and "Save all" not in page
+
+
+def test_variant_price_and_parcel_changes_are_saved_and_audited(owner_client, business):
+    meals = Category.objects.create(business=business, name="Biryani")
+    biryani = MenuItem.objects.create(
+        business=business, category=meals, name="Biryani", code="20", price=0, packing_charge=1000
+    )
+    half = Variant.objects.create(
+        business=business, item=biryani, name="Half", price=12000, packing_charge=1000
+    )
+    page = upload(owner_client, HEADER + "Biryani,Biryani,20,,5,Half:130,15\n").content.decode()
+    assert "Change 1" in page and "₹15.00" in page  # the parcel charge is in the preview
+    owner_client.post("/owner/menu/import/", {"confirm": "1"})
+    half.refresh_from_db()
+    assert (half.price, half.packing_charge) == (13000, 1500)
+    event = AuditEvent.objects.get(action="price.changed", object_type="menu.Variant")
+    assert event.before == {"variant": "Half", "price": 12000, "packing_charge": 1000}
+    assert event.after == {"variant": "Half", "price": 13000, "packing_charge": 1500}
+    # Only the parcel charge changes next time: the variant still follows.
+    upload(owner_client, HEADER + "Biryani,Biryani,20,,5,Half:130,20\n")
+    owner_client.post("/owner/menu/import/", {"confirm": "1"})
+    half.refresh_from_db()
+    assert half.packing_charge == 2000
+
+
+@given(st.integers(min_value=0, max_value=10**11), st.booleans(), st.booleans())
+def test_money_text_reads_back_to_the_same_paise(paise, symbol, commas):
+    whole = f"{paise // 100:,}" if commas else str(paise // 100)
+    text = f"{'₹' if symbol else ''}{whole}.{paise % 100:02d}"
+    errors: list[str] = []
+    assert menu_import._money(text, "Price", errors) == paise and errors == []
+
+
+@given(st.integers(min_value=1, max_value=10**9), st.integers(min_value=1, max_value=9))
+def test_negative_or_too_precise_amounts_are_errors(rupees, extra):
+    for text in (f"-{rupees}", f"{rupees}.12{extra}"):
+        errors: list[str] = []
+        menu_import._money(text, "Price", errors)
+        assert errors, text

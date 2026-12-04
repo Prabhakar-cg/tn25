@@ -123,6 +123,7 @@ FIELDS = {
     "table": _("table"),
     "total": _("total"),
     "value": _("value"),
+    "variant": _("variant"),
 }  # shown as "who did it" instead
 
 

@@ -644,7 +644,7 @@ def export_download(request: HttpRequest, business: Business, kind: str) -> Http
         after={"file": kind, "from": chosen.start.isoformat(), "to": chosen.end.isoformat()},
     )
     response = StreamingHttpResponse(
-        exports.stream(rows(business, chosen)), content_type="text/csv; charset=utf-8"
+        exports.stream(rows(business, chosen), business.id), content_type="text/csv; charset=utf-8"
     )
     response["Content-Disposition"] = f'attachment; filename="{chosen.filename(kind)}"'
     return response
@@ -663,9 +663,8 @@ def menu_import(request: HttpRequest, business: Business) -> HttpResponse:
         if not text:
             messages.warning(request, _("Upload the file again."))
             return redirect("owner-menu-import")
-        plan = menu_import_.plan(text, business)
-        if plan.ok:
-            done = menu_import_.apply(plan, business, request.user)
+        plan, done = menu_import_.plan_and_apply(text, business, request.user)
+        if done is not None:
             del request.session[IMPORT_KEY]
             messages.success(
                 request,
