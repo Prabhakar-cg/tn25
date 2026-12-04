@@ -95,6 +95,8 @@ MONEY = {
     "total",
 }
 HIDDEN = {"cashier"}
+# Keys that name what changed: shown even when before and after are the same.
+NAMES = {"variant"}
 
 # Names for the fields audit events record; any other field shows its own name.
 FIELDS = {
@@ -300,6 +302,8 @@ def describe(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
         old, new = before.get(key), after.get(key)
         if key in before and key in after:
             if old == new:
+                if key in NAMES:
+                    lines.append(f"{name}: {_value(key, new)}")
                 continue
             old_text = _value(key, old, before.get("kind") == "percent")
             lines.append(f"{name}: {old_text} → {_value(key, new, after.get('kind') == 'percent')}")

@@ -188,6 +188,8 @@ def test_variant_price_and_parcel_changes_are_saved_and_audited(owner_client, bu
     event = AuditEvent.objects.get(action="price.changed", object_type="menu.Variant")
     assert event.before == {"variant": "Half", "price": 12000, "packing_charge": 1000}
     assert event.after == {"variant": "Half", "price": 13000, "packing_charge": 1500}
+    page = owner_client.get("/owner/audit/?type=changes").content.decode()
+    assert "variant: Half" in page and "price: ₹120.00 → ₹130.00" in page
     # Only the parcel charge changes next time: the variant still follows.
     upload(owner_client, HEADER + "Biryani,Biryani,20,,5,Half:130,20\n")
     owner_client.post("/owner/menu/import/", {"confirm": "1"})
