@@ -10,6 +10,7 @@ import time
 from datetime import timedelta
 
 import pytest
+from django.db import connection
 from django.utils import timezone
 
 from tn25.audit.models import AuditEvent
@@ -62,6 +63,16 @@ def busy_day(business, cashier):
                    after={"number": "x"})
         for n in range(2000)
     )  # fmt: skip
+    analyze()
+
+
+def analyze():
+    """Give PostgreSQL row counts for the tables just filled, as autovacuum does on a real server.
+    Without them the planner may treat 100,000 bills as a handful and pick a plan that takes
+    minutes, depending on whether autovacuum happened to run during the test."""
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            cursor.execute("ANALYZE")
 
 
 def timed(fetch):
