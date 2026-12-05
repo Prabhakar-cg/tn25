@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.3.0](https://github.com/Prabhakar-cg/tn25/compare/v0.2.0...v0.3.0) (2026-12-04)
+
+
+### Features
+
+* **counter:** M5 real printers ([38acbae](https://github.com/Prabhakar-cg/tn25/commit/38acbaebb0a8e745247685bec7427eb69d1300a2))
+* **counter:** M5 real printers (ESC/POS, network and Windows raw, print queue) ([b8618d7](https://github.com/Prabhakar-cg/tn25/commit/b8618d7f6641dd9c89e151e5d73356cfae4b0a87))
+* **counter:** owner control and shift close (M4) ([7bd1fca](https://github.com/Prabhakar-cg/tn25/commit/7bd1fcac94a484f85031fca2524f2b51367ba9a9))
+* **counter:** owner control and shift close (M4) ([0dbc9ed](https://github.com/Prabhakar-cg/tn25/commit/0dbc9ed5516ba169719a0f1019a955923f90a5fc))
+* **dashboard:** bills and GST summary CSV exports (T630-T632) ([afb41df](https://github.com/Prabhakar-cg/tn25/commit/afb41df67b1e12c8710f61529d787eaae2eb4097))
+* **dashboard:** CSV exports, menu import and owner page polish (M6 part B) ([b3a7d96](https://github.com/Prabhakar-cg/tn25/commit/b3a7d9678ffe60b8f50085dda47d0313ff7c9fe9))
+* **dashboard:** menu import from a CSV file with preview (T640) ([03db1da](https://github.com/Prabhakar-cg/tn25/commit/03db1dad45f10f8c838661a1be0b546df0e2d999))
+* **dashboard:** owner dashboard and audit list (M6 part A) ([00e7c71](https://github.com/Prabhakar-cg/tn25/commit/00e7c71f9f51f0b518f897cc01b258a68adcf7ae))
+* **dashboard:** owner dashboard and audit list (M6 PR A) ([32f32a3](https://github.com/Prabhakar-cg/tn25/commit/32f32a3d4920f3ba5572179bf55005afe13e80a1))
+* **dashboard:** owner pages polish and the M6 part B trial (T641, T650) ([0e1b21f](https://github.com/Prabhakar-cg/tn25/commit/0e1b21f6a0764474c91b521886e7a5b52cd356a7))
+
+
+### Bug Fixes
+
+* **counter:** address the M4 review ([677a706](https://github.com/Prabhakar-cg/tn25/commit/677a7062c94dd731415ef33010f3976bb5da4450))
+* **counter:** close a shift left open past its day before billing ([0a2c2c6](https://github.com/Prabhakar-cg/tn25/commit/0a2c2c6e39445d7a5488e8d23522a73372e5f59b))
+* **counter:** close a shift left open past its day before billing ([c0abe6d](https://github.com/Prabhakar-cg/tn25/commit/c0abe6d41ec5a90f541ce28b6250cf7caf8fa21c))
+* **counter:** keep the billing screen at full height when nothing failed to print ([cd1c1a2](https://github.com/Prabhakar-cg/tn25/commit/cd1c1a2098912f360a71584ab6c8017fce73d079))
+* **counter:** M5 review fixes (Pillow 13, printer safety, audit) ([16f9dd7](https://github.com/Prabhakar-cg/tn25/commit/16f9dd76056ecd6384c8d239ccf187921daf06e6))
+* **counter:** Sync now resends records the server refused ([d940260](https://github.com/Prabhakar-cg/tn25/commit/d9402609f3b7e6b1c3b9eb3a4b398b44bd316d0f))
+* **dashboard:** menu import rejects empty variant prices and overlong names ([e9159d4](https://github.com/Prabhakar-cg/tn25/commit/e9159d4c725abd2172b64fd759ef08dfa015b080))
+* **dashboard:** review points on exports and menu import ([abfd5af](https://github.com/Prabhakar-cg/tn25/commit/abfd5af90d5466d32010f99b364c3dae45c37dc7))
+* **dashboard:** review points on the audit list and the refresh ([13c2bc9](https://github.com/Prabhakar-cg/tn25/commit/13c2bc9b86b492350c3a0501b29d7e68eed905cc))
+* **dashboard:** show the variant name on its price change in the audit list ([b9becbf](https://github.com/Prabhakar-cg/tn25/commit/b9becbf9ddbb30444eae3ed6825f779492ed8d26))
+* match CodeRabbit's path globs and file limit in the pre-PR check ([a8996ef](https://github.com/Prabhakar-cg/tn25/commit/a8996ef8853900ee2f5b43315b3d99dcb76bfb17))
+
+
+### Performance Improvements
+
+* **counter:** hash an owner PIN once per approval ([76cacb1](https://github.com/Prabhakar-cg/tn25/commit/76cacb11076e2b889458eaf2c36406ced51a0c78))
+* **counter:** hash an owner PIN once per approval ([a67b98a](https://github.com/Prabhakar-cg/tn25/commit/a67b98af12791324389b329000ffed5492953f9f))
+
 ## [0.2.0](https://github.com/Prabhakar-cg/tn25/compare/v0.1.0...v0.2.0) (2026-12-02)
 
 
